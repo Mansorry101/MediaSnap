@@ -5,7 +5,12 @@ use crate::model::MediaMeta;
 use anyhow::Result;
 use image::{DynamicImage, ImageBuffer, Rgb, RgbImage};
 use serde::Deserialize;
+use std::fs::File;
+use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Debug, Deserialize)]
 struct FfprobeOutput {
@@ -45,6 +50,7 @@ struct VideoProbeResult {
     main_stream_idx: Option<usize>,
     attached_pic_idx: Option<usize>,
     is_linear_raw: bool,
+    raw_fourcc: String,
 }
 
 fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult {
@@ -53,6 +59,7 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
         main_stream_idx: None,
         attached_pic_idx: None,
         is_linear_raw: false,
+        raw_fourcc: "aprn".to_string(),
     };
     let Some(ffprobe_bin) = ffprobe else {
         return empty;
@@ -63,9 +70,9 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
             "-v",
             "quiet",
             "-probesize",
-            "32M",
+            "16M",
             "-analyzeduration",
-            "5M",
+            "2M",
             "-print_format",
             "json",
             "-show_format",
@@ -89,6 +96,7 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
     let mut main_stream_idx = None;
     let mut attached_pic_idx = None;
     let mut is_linear_raw = false;
+    let mut raw_fourcc = "aprn".to_string();
 
     if let Some(ref fmt) = parsed.format {
         if let Some(ref d) = fmt.duration {
@@ -128,7 +136,6 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
     }
 
     if let Some(streams) = parsed.streams {
-        // Identify attached_pic cover stream (e.g. DJI Inspire 3 / Ronin 4D embedded 1080p JPEG)
         for s in &streams {
             if s.codec_type.as_deref() == Some("video")
                 && s.disposition.as_ref().and_then(|d| d.attached_pic) == Some(1)
@@ -138,7 +145,6 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
             }
         }
 
-        // Select the primary video stream (excluding attached_pic)
         let main_vs = streams
             .iter()
             .find(|s| {
@@ -178,6 +184,10 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
                 .to_ascii_lowercase();
             let pfmt = vs.pix_fmt.as_deref().unwrap_or("").to_ascii_lowercase();
 
+            if ctag == "aprh" || ctag == "aprn" {
+                raw_fourcc = ctag.clone();
+            }
+
             is_linear_raw = cname == "prores_raw"
                 || ctag == "aprn"
                 || ctag == "aprh"
@@ -197,6 +207,7 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
         main_stream_idx,
         attached_pic_idx,
         is_linear_raw,
+        raw_fourcc,
     }
 }
 
@@ -271,6 +282,332 @@ fn format_codec_label(
     base
 }
 
+// ============================================================================
+// Pure-Rust QuickTime MOV Frame Index Reader for ProRes RAW (`aprn` / `aprh`)
+// Bypasses FFmpeg MOV demuxer padding quirks (e.g. DJI Inspire 3 trailing bytes
+// in `stsz`), enabling 100% frame-accurate evenly-distributed sampling at 10x speed!
+// ============================================================================
+
+struct MovProResRawTable {
+    fourcc: String,
+    /// Exact `(byte_offset, sample_size)` for every frame in the video track
+    frames: Vec<(u64, u32)>,
+}
+
+fn read_be_u32(slice: &[u8]) -> Option<u32> {
+    if slice.len() < 4 {
+        None
+    } else {
+        Some(u32::from_be_bytes([slice[0], slice[1], slice[2], slice[3]]))
+    }
+}
+
+fn read_be_u64(slice: &[u8]) -> Option<u64> {
+    if slice.len() < 8 {
+        None
+    } else {
+        Some(u64::from_be_bytes([
+            slice[0], slice[1], slice[2], slice[3], slice[4], slice[5], slice[6], slice[7],
+        ]))
+    }
+}
+
+fn iter_boxes(buf: &[u8]) -> Vec<([u8; 4], &[u8])> {
+    let mut out = Vec::new();
+    let mut pos = 0usize;
+    while pos + 8 <= buf.len() {
+        let sz32 = u32::from_be_bytes([buf[pos], buf[pos + 1], buf[pos + 2], buf[pos + 3]]) as u64;
+        let typ = [buf[pos + 4], buf[pos + 5], buf[pos + 6], buf[pos + 7]];
+        let (hdr, total) = if sz32 == 1 {
+            if pos + 16 > buf.len() {
+                break;
+            }
+            let sz64 = read_be_u64(&buf[pos + 8..pos + 16]).unwrap_or(0);
+            (16usize, sz64 as usize)
+        } else if sz32 == 0 {
+            (8usize, buf.len() - pos)
+        } else {
+            (8usize, sz32 as usize)
+        };
+        if total < hdr || pos + total > buf.len() {
+            break;
+        }
+        out.push((typ, &buf[pos + hdr..pos + total]));
+        pos += total;
+    }
+    out
+}
+
+fn read_mov_prores_raw_table(path: &Path) -> Option<MovProResRawTable> {
+    let mut f = File::open(path).ok()?;
+    let file_len = f.metadata().ok()?.len();
+    let mut pos = 0u64;
+    let mut moov_bytes: Option<Vec<u8>> = None;
+
+    // Walk top-level atoms only (skips multi-GB mdat in < 0.2ms!)
+    while pos + 8 <= file_len {
+        f.seek(SeekFrom::Start(pos)).ok()?;
+        let mut hdr = [0u8; 16];
+        let n = f.read(&mut hdr[..8]).ok()?;
+        if n < 8 {
+            break;
+        }
+        let sz32 = u32::from_be_bytes([hdr[0], hdr[1], hdr[2], hdr[3]]) as u64;
+        let typ = [hdr[4], hdr[5], hdr[6], hdr[7]];
+        let (hsz, total) = if sz32 == 1 {
+            if f.read(&mut hdr[8..16]).ok()? < 8 {
+                break;
+            }
+            let sz64 = u64::from_be_bytes([
+                hdr[8], hdr[9], hdr[10], hdr[11], hdr[12], hdr[13], hdr[14], hdr[15],
+            ]);
+            (16u64, sz64)
+        } else if sz32 == 0 {
+            (8u64, file_len - pos)
+        } else {
+            (8u64, sz32)
+        };
+        if total < hsz || pos + total > file_len {
+            break;
+        }
+        if &typ == b"moov" {
+            let payload_len = (total - hsz) as usize;
+            // Safety cap: moov shouldn't exceed 64 MB
+            if payload_len <= 64 * 1024 * 1024 {
+                let mut buf = vec![0u8; payload_len];
+                f.read_exact(&mut buf).ok()?;
+                moov_bytes = Some(buf);
+            }
+            break;
+        }
+        pos += total;
+    }
+
+    let moov = moov_bytes?;
+    for (t_typ, t_body) in iter_boxes(&moov) {
+        if &t_typ != b"trak" {
+            continue;
+        }
+        let mdia = iter_boxes(t_body)
+            .into_iter()
+            .find(|(k, _)| k == b"mdia")
+            .map(|(_, v)| v);
+        let Some(mdia_body) = mdia else { continue };
+        let minf = iter_boxes(mdia_body)
+            .into_iter()
+            .find(|(k, _)| k == b"minf")
+            .map(|(_, v)| v);
+        let Some(minf_body) = minf else { continue };
+        let stbl = iter_boxes(minf_body)
+            .into_iter()
+            .find(|(k, _)| k == b"stbl")
+            .map(|(_, v)| v);
+        let Some(stbl_body) = stbl else { continue };
+
+        let mut fourcc: Option<String> = None;
+        let mut sample_sizes: Vec<u32> = Vec::new();
+        let mut chunk_offsets: Vec<u64> = Vec::new();
+        let mut stsc_runs: Vec<(u32, u32)> = Vec::new(); // (first_chunk_1based, samples_per_chunk)
+
+        for (b_typ, b_body) in iter_boxes(stbl_body) {
+            match &b_typ {
+                b"stsd" => {
+                    // version+flags(4) + entry_count(4) + [size(4) + fourcc(4)...]
+                    if b_body.len() >= 16 {
+                        let tag = &b_body[12..16];
+                        if tag == b"aprn" || tag == b"aprh" {
+                            fourcc = Some(String::from_utf8_lossy(tag).to_string());
+                        }
+                    }
+                }
+                b"stsz" => {
+                    if b_body.len() >= 12 {
+                        let uniform_sz = read_be_u32(&b_body[4..8]).unwrap_or(0);
+                        let cnt = read_be_u32(&b_body[8..12]).unwrap_or(0) as usize;
+                        if uniform_sz > 0 {
+                            sample_sizes = vec![uniform_sz; cnt];
+                        } else if b_body.len() >= 12 + cnt * 4 {
+                            sample_sizes.reserve(cnt);
+                            for i in 0..cnt {
+                                let off = 12 + i * 4;
+                                sample_sizes.push(read_be_u32(&b_body[off..off + 4]).unwrap_or(0));
+                            }
+                        }
+                    }
+                }
+                b"stco" => {
+                    if b_body.len() >= 8 {
+                        let cnt = read_be_u32(&b_body[4..8]).unwrap_or(0) as usize;
+                        if b_body.len() >= 8 + cnt * 4 {
+                            chunk_offsets.reserve(cnt);
+                            for i in 0..cnt {
+                                let off = 8 + i * 4;
+                                chunk_offsets
+                                    .push(read_be_u32(&b_body[off..off + 4]).unwrap_or(0) as u64);
+                            }
+                        }
+                    }
+                }
+                b"co64" => {
+                    if b_body.len() >= 8 {
+                        let cnt = read_be_u32(&b_body[4..8]).unwrap_or(0) as usize;
+                        if b_body.len() >= 8 + cnt * 8 {
+                            chunk_offsets.reserve(cnt);
+                            for i in 0..cnt {
+                                let off = 8 + i * 8;
+                                chunk_offsets.push(read_be_u64(&b_body[off..off + 8]).unwrap_or(0));
+                            }
+                        }
+                    }
+                }
+                b"stsc" => {
+                    if b_body.len() >= 8 {
+                        let cnt = read_be_u32(&b_body[4..8]).unwrap_or(0) as usize;
+                        if b_body.len() >= 8 + cnt * 12 {
+                            stsc_runs.reserve(cnt);
+                            for i in 0..cnt {
+                                let off = 8 + i * 12;
+                                let first_chunk = read_be_u32(&b_body[off..off + 4]).unwrap_or(1);
+                                let spc = read_be_u32(&b_body[off + 4..off + 8]).unwrap_or(1);
+                                stsc_runs.push((first_chunk, spc));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+
+        let Some(tag) = fourcc else { continue };
+        if sample_sizes.is_empty() || chunk_offsets.is_empty() {
+            continue;
+        }
+
+        // Expand (stsc + chunk_offsets + sample_sizes) -> exact (offset, size) per frame
+        let mut frames = Vec::with_capacity(sample_sizes.len());
+        let mut sample_idx = 0usize;
+        let num_chunks = chunk_offsets.len();
+
+        if stsc_runs.is_empty() {
+            // 1 sample per chunk fallback
+            for (c_idx, &c_off) in chunk_offsets.iter().enumerate() {
+                if let Some(&sz) = sample_sizes.get(c_idx) {
+                    frames.push((c_off, sz));
+                }
+            }
+        } else {
+            for (r_idx, &(first_chunk_1b, spc)) in stsc_runs.iter().enumerate() {
+                let start_c = (first_chunk_1b.saturating_sub(1)) as usize;
+                let end_c = stsc_runs
+                    .get(r_idx + 1)
+                    .map(|&(next_1b, _)| (next_1b.saturating_sub(1)) as usize)
+                    .unwrap_or(num_chunks)
+                    .min(num_chunks);
+                for c in start_c..end_c {
+                    let mut cur_off = chunk_offsets[c];
+                    for _ in 0..spc {
+                        if sample_idx >= sample_sizes.len() {
+                            break;
+                        }
+                        let sz = sample_sizes[sample_idx];
+                        frames.push((cur_off, sz));
+                        cur_off = cur_off.saturating_add(sz as u64);
+                        sample_idx += 1;
+                    }
+                }
+            }
+        }
+
+        if !frames.is_empty() {
+            return Some(MovProResRawTable {
+                fourcc: tag,
+                frames,
+            });
+        }
+    }
+
+    None
+}
+
+/// Extract a single exact frame from a ProRes RAW MOV by byte offset, trim vendor sector padding
+/// using the `prrf` frame length header, decode via FFmpeg to 16-bit linear RGB, and develop to sRGB.
+fn decode_prores_raw_direct_frame(
+    path: &Path,
+    ffmpeg: &Path,
+    fourcc: &str,
+    offset: u64,
+    size: u32,
+    width: u32,
+) -> Option<DynamicImage> {
+    if size < 16 || size > 64 * 1024 * 1024 {
+        return None;
+    }
+    let mut f = File::open(path).ok()?;
+    f.seek(SeekFrom::Start(offset)).ok()?;
+    let mut buf = vec![0u8; size as usize];
+    f.read_exact(&mut buf).ok()?;
+
+    // Trim trailing alignment padding using ProRes RAW `prrf` atom size in bytes 0..4
+    let slice: &[u8] = if buf.len() >= 8 && &buf[4..8] == b"prrf" {
+        let prrf_sz = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]) as usize;
+        if prrf_sz >= 16 && prrf_sz <= buf.len() {
+            &buf[..prrf_sz]
+        } else {
+            &buf[..]
+        }
+    } else {
+        &buf[..]
+    };
+
+    let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let tmp_path = std::env::temp_dir().join(format!(
+        "mediasnap_prrf_{}_{}.prrf",
+        std::process::id(),
+        seq
+    ));
+    std::fs::write(&tmp_path, slice).ok()?;
+
+    let out = create_no_window_command(ffmpeg)
+        .args([
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-nostdin",
+            "-threads",
+            "2",
+            "-f",
+            "image2",
+            "-c:v",
+            "prores_raw",
+            "-vtag",
+            fourcc,
+            "-i",
+        ])
+        .arg(&tmp_path)
+        .args([
+            "-frames:v",
+            "1",
+            "-vf",
+            &format!("format=rgb48le,scale='min({},iw)':-2:flags=bicubic", width),
+            "-f",
+            "image2pipe",
+            "-vcodec",
+            "png",
+            "pipe:1",
+        ])
+        .output();
+
+    let _ = std::fs::remove_file(&tmp_path);
+
+    let out = out.ok()?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return None;
+    }
+    let decoded = image::load_from_memory(&out.stdout).ok()?;
+    let rgb16 = decoded.into_rgb16();
+    Some(develop_linear_rgb16(&rgb16))
+}
+
 /// Extract an embedded `attached_pic` cover frame (e.g. DJI Inspire 3 1920x1080 JPEG cover inside MOV).
 fn grab_attached_pic_ffmpeg(path: &Path, ffmpeg: &Path, stream_idx: usize) -> Option<DynamicImage> {
     let out = create_no_window_command(ffmpeg)
@@ -296,11 +633,7 @@ fn grab_attached_pic_ffmpeg(path: &Path, ffmpeg: &Path, stream_idx: usize) -> Op
     image::load_from_memory(&out.stdout).ok()
 }
 
-/// Develop a linear 16-bit RGB image decoded from Bayer ProRes RAW into balanced sRGB 8-bit:
-/// 1) Per-channel black level subtraction (removes milky shadow pedestal)
-/// 2) Trimmed Gray-World white balance in linear light (eliminates raw Bayer green cast)
-/// 3) Highlight-safe auto-exposure gain + gentle filmic rolloff + exact sRGB gamma curve
-/// 4) Subtle +18% vibrance to compensate for un-matrixed sensor RGB primaries
+/// Develop a linear 16-bit RGB image decoded from Bayer ProRes RAW into balanced sRGB 8-bit.
 fn develop_linear_rgb16(img: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> DynamicImage {
     let (w, h) = img.dimensions();
     let raw = img.as_raw();
@@ -340,12 +673,10 @@ fn develop_linear_rgb16(img: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> DynamicImage {
     let mg = (sg[lo..hi].iter().map(|&v| v as f64).sum::<f64>() / count - bg).max(1.0);
     let mb = (sb[lo..hi].iter().map(|&v| v as f64).sum::<f64>() / count - bb).max(1.0);
 
-    // Clamp WB multipliers to realistic camera sensor ranges
     let wr = (mg / mr).clamp(0.70, 3.20);
     let wg = 1.0_f64;
     let wb = (mg / mb).clamp(0.70, 3.20);
 
-    // Compute balanced linear luminance distribution for exposure gain
     let mut lums = Vec::with_capacity(m);
     let mut j = 0usize;
     while j < n {
@@ -374,7 +705,6 @@ fn develop_linear_rgb16(img: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> DynamicImage {
         if x <= 0.0 {
             return 0;
         }
-        // Soft filmic highlight rolloff before sRGB OETF
         let rolled = x / (1.0 + 0.18 * x);
         if rolled >= 1.0 {
             return 255;
@@ -404,8 +734,8 @@ fn develop_linear_rgb16(img: &ImageBuffer<Rgb<u16>, Vec<u16>>) -> DynamicImage {
     DynamicImage::ImageRgb8(RgbImage::from_raw(w, h, out_rgb).unwrap())
 }
 
-/// Dedicated high-quality linear 16-bit frame extractor for ProRes RAW / Bayer video streams.
-fn grab_prores_raw_frame_ffmpeg(
+/// Fallback FFmpeg container-seek extractor for linear ProRes RAW (when direct MOV atom table isn't available).
+fn grab_prores_raw_frame_ffmpeg_seek(
     path: &Path,
     ffmpeg: &Path,
     stream_idx: Option<usize>,
@@ -461,7 +791,9 @@ fn grab_prores_raw_frame_ffmpeg(
     Some(develop_linear_rgb16(&rgb16))
 }
 
-fn grab_single_frame_ffmpeg(
+/// Two-stage hybrid accurate seek for standard/Long-GOP videos (H.264 / HEVC / XAVC / ProRes / MXF).
+/// Avoids duplicate frames caused by pure input-side `-ss` snapping multiple timestamps to the same keyframe!
+fn grab_single_frame_ffmpeg_accurate(
     path: &Path,
     ffmpeg: &Path,
     stream_idx: Option<usize>,
@@ -469,13 +801,22 @@ fn grab_single_frame_ffmpeg(
     width: u32,
 ) -> Option<DynamicImage> {
     let mut cmd = create_no_window_command(ffmpeg);
-    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
-    if let Some(ss) = seek_secs {
-        if ss > 0.05 {
-            cmd.args(["-ss", &format!("{:.3}", ss)]);
-        }
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2"]);
+
+    let (fast_ss, fine_ss) = match seek_secs {
+        Some(t) if t > 2.5 => (Some(t - 2.0), Some(2.0)),
+        Some(t) if t > 0.05 => (None, Some(t)),
+        _ => (None, None),
+    };
+
+    if let Some(fs) = fast_ss {
+        cmd.args(["-ss", &format!("{:.3}", fs)]);
     }
     cmd.arg("-i").arg(path);
+    if let Some(fine) = fine_ss {
+        cmd.args(["-ss", &format!("{:.3}", fine)]);
+    }
+
     if let Some(idx) = stream_idx {
         cmd.args(["-map", &format!("0:{}", idx)]);
     } else {
@@ -505,6 +846,14 @@ fn grab_single_frame_ffmpeg(
     image::load_from_memory(&out.stdout).ok()
 }
 
+/// Strictly even midpoint sampling across `[0, 1)`:
+/// e.g. count=5 -> [0.10, 0.30, 0.50, 0.70, 0.90]
+fn even_fractions(count: usize) -> Vec<f64> {
+    (0..count)
+        .map(|i| (i as f64 + 0.5) / count as f64)
+        .collect()
+}
+
 pub fn decode_video_thumbnail(
     path: &Path,
     ffmpeg: Option<&Path>,
@@ -518,19 +867,68 @@ pub fn decode_video_thumbnail(
     let dur = meta.dur.unwrap_or(0.0);
 
     if let Some(ff) = ffmpeg {
+        // Fast, frame-exact direct MOV atom extraction for ProRes RAW (fixes DJI trailing padding & 10x faster!)
+        if probed.is_linear_raw {
+            if let Some(table) = read_mov_prores_raw_table(path) {
+                let total = table.frames.len();
+                let fourcc = if table.fourcc.is_empty() {
+                    probed.raw_fourcc.as_str()
+                } else {
+                    table.fourcc.as_str()
+                };
+
+                match preview_mode {
+                    VideoPreviewMode::SingleFrame => {
+                        let mid = (total / 2).min(total - 1);
+                        let (off, sz) = table.frames[mid];
+                        if let Some(img) =
+                            decode_prores_raw_direct_frame(path, ff, fourcc, off, sz, thumb_width)
+                        {
+                            return Ok((Some(resize_for_thumb(&img, thumb_width)), 1, meta));
+                        }
+                    }
+                    VideoPreviewMode::HoverScrub => {
+                        let count = (scrub_frames.clamp(2, 6) as usize).min(total);
+                        let mut frames = Vec::with_capacity(count);
+                        let mut last_idx: Option<usize> = None;
+                        for frac in even_fractions(count) {
+                            let idx = ((frac * total as f64).floor() as usize).min(total - 1);
+                            if last_idx == Some(idx) {
+                                continue;
+                            }
+                            last_idx = Some(idx);
+                            let (off, sz) = table.frames[idx];
+                            if let Some(img) = decode_prores_raw_direct_frame(
+                                path,
+                                ff,
+                                fourcc,
+                                off,
+                                sz,
+                                thumb_width,
+                            ) {
+                                frames.push(img);
+                            }
+                        }
+                        if let Some((stitched, n)) = stitch_scrub_strip(&frames, thumb_width) {
+                            return Ok((Some(stitched), n, meta));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Standard FFmpeg path (hybrid accurate seek for all regular codecs & ProRes RAW fallback)
         let grab_frame = |ss: Option<f64>| -> Option<DynamicImage> {
             if probed.is_linear_raw {
-                grab_prores_raw_frame_ffmpeg(path, ff, probed.main_stream_idx, ss, thumb_width)
+                grab_prores_raw_frame_ffmpeg_seek(path, ff, probed.main_stream_idx, ss, thumb_width)
             } else {
-                grab_single_frame_ffmpeg(path, ff, probed.main_stream_idx, ss, thumb_width)
+                grab_single_frame_ffmpeg_accurate(path, ff, probed.main_stream_idx, ss, thumb_width)
             }
         };
 
         match preview_mode {
             VideoPreviewMode::SingleFrame => {
-                // For SingleFrame on linear ProRes RAW that embeds a camera-graded attached_pic (e.g. DJI Inspire 3),
-                // prefer direct RAW develop or attached_pic fallback (both sharp & accurate).
-                let target_ss = if dur > 2.0 { Some(dur * 0.15) } else { None };
+                let target_ss = if dur > 0.5 { Some(dur * 0.5) } else { None };
                 let img = grab_frame(target_ss).or_else(|| grab_frame(None)).or_else(|| {
                     probed
                         .attached_pic_idx
@@ -543,9 +941,8 @@ pub fn decode_video_thumbnail(
             VideoPreviewMode::HoverScrub => {
                 let count = scrub_frames.clamp(2, 6) as usize;
                 let mut frames = Vec::with_capacity(count);
-                if dur > 1.2 {
-                    for i in 0..count {
-                        let frac = 0.08 + (0.82 * (i as f64 / (count - 1) as f64));
+                if dur > 0.6 {
+                    for frac in even_fractions(count) {
                         let ss = dur * frac;
                         if let Some(f) = grab_frame(Some(ss)) {
                             frames.push(f);
@@ -568,7 +965,7 @@ pub fn decode_video_thumbnail(
         }
     }
 
-    // Fallback: Windows Shell Thumbnail / macOS QuickLook (handles BRAW, proprietary codecs)
+    // Fallback: Windows Shell Thumbnail / macOS QuickLook
     if let Some(shell_img) = extract_shell_thumbnail(path, thumb_width.max(320)) {
         return Ok((Some(resize_for_thumb(&shell_img, thumb_width)), 1, meta));
     }

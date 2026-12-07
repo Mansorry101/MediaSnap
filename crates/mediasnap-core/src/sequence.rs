@@ -229,18 +229,14 @@ fn pick_sample_paths(group: &[PendingFrame], count: usize) -> Vec<PathBuf> {
         return Vec::new();
     }
     if count == 1 || n == 1 {
-        return vec![group[0].entry.abs_path.clone()];
+        return vec![group[n / 2].entry.abs_path.clone()];
     }
     let k = count.min(n);
     let mut out = Vec::with_capacity(k);
     for i in 0..k {
-        // Sample evenly from 5% to 92% to avoid black slate frames at exact 0 or tail
-        let idx = if k == 1 {
-            0
-        } else {
-            let frac = i as f64 / (k - 1) as f64;
-            ((frac * (n - 1) as f64).round() as usize).min(n - 1)
-        };
+        // Strictly even midpoint distribution: e.g. 5 frames -> 10%, 30%, 50%, 70%, 90%
+        let frac = (i as f64 + 0.5) / k as f64;
+        let idx = ((frac * n as f64).floor() as usize).min(n - 1);
         out.push(group[idx].entry.abs_path.clone());
     }
     out

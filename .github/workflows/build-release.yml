@@ -1,0 +1,71 @@
+name: Build Release (macOS DMG & Windows Portable)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  build-macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-14
+            arch: arm64
+            label: macos-apple-silicon
+          - runner: macos-15-intel
+            arch: amd64
+            label: macos-intel
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Clone LibRaw 0.22.3
+        run: |
+          mkdir -p third_party
+          git clone --depth 1 --branch 0.22.3 https://github.com/LibRaw/LibRaw.git third_party/LibRaw
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Download static FFmpeg & FFprobe for macOS (${{ matrix.arch }})
+        run: |
+          mkdir -p src-tauri/resources/bin
+          PAGE="$(curl -fsSL https://ffmpeg.martin-riedl.de/)"
+          FF_PATH="$(echo "$PAGE" | grep -oE "/download/macos/${{ matrix.arch }}/[^\"']+/ffmpeg\.zip" | head -n 1)"
+          FP_PATH="$(echo "$PAGE" | grep -oE "/download/macos/${{ matrix.arch }}/[^\"']+/ffprobe\.zip" | head -n 1)"
+          echo "Downloading FFmpeg: https://ffmpeg.martin-riedl.de${FF_PATH}"
+          echo "Downloading FFprobe: https://ffmpeg.martin-riedl.de${FP_PATH}"
+          curl -fL "https://ffmpeg.martin-riedl.de${FF_PATH}" -o /tmp/ffmpeg.zip
+          curl -fL "https://ffmpeg.martin-riedl.de${FP_PATH}" -o /tmp/ffprobe.zip
+          unzip -qo /tmp/ffmpeg.zip -d src-tauri/resources/bin
+          unzip -qo /tmp/ffprobe.zip -d src-tauri/resources/bin
+          chmod +x src-tauri/resources/bin/ffmpeg src-tauri/resources/bin/ffprobe
+          ./src-tauri/resources/bin/ffmpeg -version | head -n 2
+
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm install
+          npm run build
+
+      - name: Build macOS DMG with Tauri v2
+        working-directory: src-tauri
+        run: |
+          npm install -g @tauri-apps/cli@2
+          tauri build --config tauri.macos.conf.json
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaSnap-${{ matrix.label }}-dmg
+          path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error

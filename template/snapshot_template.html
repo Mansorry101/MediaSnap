@@ -1,0 +1,1238 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+:root {
+  --bg: #161618;
+  --surface: #1d1d20;
+  --surface-2: #141416;
+  --hover: #26262a;
+  --active: #2e3239;
+  --border: #2b2b30;
+  --border-strong: #3b3b42;
+  --text: #d4d4d8;
+  --text-strong: #ececef;
+  --text-dim: #8c8c94;
+  --text-muted: #5f5f67;
+
+  /* Single restrained steel-slate accent */
+  --accent: #567696;
+  --accent-hover: #6486a8;
+  --accent-tint: rgba(86, 118, 150, 0.16);
+
+  /* Low-saturation format badge tones */
+  --tag-r3d-bg: rgba(158, 86, 86, 0.85);
+  --tag-pro-bg: rgba(122, 104, 146, 0.85);
+  --tag-seq-bg: rgba(156, 130, 82, 0.88);
+  --tag-raw-bg: rgba(86, 128, 104, 0.85);
+  --tag-vid-bg: rgba(84, 116, 148, 0.85);
+  --tag-aud-bg: rgba(140, 96, 118, 0.85);
+  --tag-def-bg: rgba(34, 34, 38, 0.85);
+
+  --shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="light"] {
+  --bg: #f3f3f4;
+  --surface: #fafafa;
+  --surface-2: #ffffff;
+  --hover: #eaeaece0;
+  --active: #e2e7ee;
+  --border: #dcdce0;
+  --border-strong: #c8c8ce;
+  --text: #27272a;
+  --text-strong: #111113;
+  --text-dim: #5c5c64;
+  --text-muted: #8a8a93;
+  --accent: #446484;
+  --accent-hover: #385470;
+  --accent-tint: rgba(68, 100, 132, 0.12);
+  --shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0; height: 100%; overflow: hidden;
+  font-family: "Segoe UI", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, sans-serif;
+  background: var(--bg); color: var(--text); font-size: 12.5px; line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button, input, select { font-family: inherit; font-size: inherit; color: inherit; }
+svg { display: block; flex-shrink: 0; }
+
+::-webkit-scrollbar { width: 7px; height: 7px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: var(--border-strong); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--text-muted); }
+
+.app { display: flex; flex-direction: column; height: 100vh; }
+
+/* Top Toolbar */
+.topbar {
+  min-height: 46px; display: flex; align-items: center; gap: 12px; padding: 6px 14px;
+  background: var(--surface); border-bottom: 1px solid var(--border);
+  flex-shrink: 0; flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 9px; min-width: 180px; }
+.brand-mark {
+  width: 24px; height: 24px; border-radius: 4px;
+  background: var(--hover); border: 1px solid var(--border-strong);
+  display: grid; place-items: center; color: var(--text-strong);
+}
+.brand-title {
+  font-size: 13.5px; font-weight: 600; color: var(--text-strong);
+  max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.brand-sub { font-size: 11px; color: var(--text-dim); font-variant-numeric: tabular-nums; }
+
+/* Search */
+.search-wrap {
+  flex: 1; min-width: 200px; max-width: 400px; position: relative;
+  display: flex; align-items: center;
+}
+.search-input {
+  width: 100%; height: 29px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 4px; padding: 0 32px 0 28px; outline: none; color: var(--text-strong);
+}
+.search-input:focus { border-color: var(--accent); }
+.search-icon { position: absolute; left: 8px; color: var(--text-muted); pointer-events: none; }
+.search-help {
+  position: absolute; right: 5px; width: 20px; height: 20px; border-radius: 3px;
+  background: transparent; color: var(--text-muted); cursor: pointer; border: none;
+  display: grid; place-items: center; font-size: 11px; font-weight: 600;
+}
+.search-help:hover { background: var(--hover); color: var(--text-strong); }
+
+/* Drive Root Rewriter */
+.drive-bar {
+  display: flex; align-items: center; gap: 5px; background: var(--surface-2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 0 6px; height: 29px;
+}
+.drive-label { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
+.drive-input {
+  width: 126px; background: transparent; border: none; outline: none;
+  font-family: "Cascadia Mono", Consolas, monospace; font-size: 11.5px; color: var(--text-strong);
+}
+.drive-chip {
+  height: 20px; padding: 0 5px; border-radius: 3px; border: 1px solid var(--border);
+  background: var(--surface); color: var(--text-dim); cursor: pointer; font-size: 10.5px;
+}
+.drive-chip:hover { border-color: var(--accent); color: var(--text-strong); }
+
+.top-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.btn {
+  height: 28px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px;
+  border-radius: 4px; border: 1px solid var(--border-strong); background: var(--surface);
+  color: var(--text); cursor: pointer; font-size: 12px; white-space: nowrap;
+}
+.btn:hover { background: var(--hover); color: var(--text-strong); }
+.btn.active { background: var(--active); border-color: var(--accent); color: var(--text-strong); }
+.btn-primary { background: var(--accent); border-color: var(--accent); color: #f4f6f8; font-weight: 500; }
+.btn-primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); color: #fff; }
+
+/* Main Split */
+.main { display: flex; flex: 1; min-height: 0; position: relative; }
+
+/* Sidebar Tree */
+.sidebar {
+  width: 268px; min-width: 180px; max-width: 520px;
+  background: var(--surface); border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; flex-shrink: 0;
+}
+.sidebar-head {
+  height: 32px; padding: 0 12px; font-size: 11px; font-weight: 600; color: var(--text-muted);
+  border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;
+}
+.tree { flex: 1; overflow: auto; padding: 4px; }
+.tree-row {
+  display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 8px; border-radius: 4px;
+  cursor: pointer; user-select: none; position: relative; white-space: nowrap;
+}
+.tree-row:hover { background: var(--hover); }
+.tree-row.active { background: var(--active); color: var(--text-strong); font-weight: 500; }
+.tree-toggle {
+  width: 15px; height: 15px; display: inline-grid; place-items: center;
+  color: var(--text-muted); flex-shrink: 0; font-size: 10px; border-radius: 3px;
+}
+.tree-toggle:hover { background: var(--border-strong); color: var(--text-strong); }
+.tree-name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
+.tree-size { font-size: 11px; color: var(--text-muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.tree-bar {
+  position: absolute; left: 4px; bottom: 1px; height: 2px; border-radius: 1px;
+  background: var(--accent); opacity: 0.45; pointer-events: none;
+}
+
+.splitter {
+  width: 4px; cursor: col-resize; background: transparent; flex-shrink: 0; margin-left: -2px; z-index: 5;
+}
+.splitter:hover, .splitter.dragging { background: var(--accent); }
+
+/* Right Workspace */
+.workspace { flex: 1; display: flex; flex-direction: column; min-width: 0; background: var(--bg); }
+
+.subbar {
+  min-height: 38px; display: flex; align-items: center; gap: 10px; padding: 4px 14px;
+  background: var(--surface); border-bottom: 1px solid var(--border); flex-wrap: wrap;
+}
+.breadcrumbs { display: flex; align-items: center; gap: 2px; flex: 1; min-width: 160px; flex-wrap: wrap; }
+.crumb { padding: 2px 6px; border-radius: 3px; cursor: pointer; color: var(--text-dim); font-size: 12px; }
+.crumb:hover { background: var(--hover); color: var(--text-strong); }
+.crumb.current { color: var(--text-strong); font-weight: 500; }
+.crumb-sep { color: var(--text-muted); font-size: 11px; }
+
+.filter-pills {
+  display: inline-flex; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 4px; padding: 2px; gap: 2px; flex-wrap: wrap;
+}
+.pill {
+  height: 22px; padding: 0 8px; border-radius: 3px; border: none;
+  background: transparent; color: var(--text-dim); font-size: 11px; cursor: pointer;
+}
+.pill:hover { color: var(--text-strong); }
+.pill.active { background: var(--active); color: var(--text-strong); font-weight: 500; }
+
+.view-controls { display: flex; align-items: center; gap: 6px; }
+.size-slider { width: 68px; accent-color: var(--accent); cursor: pointer; }
+
+.viewport { flex: 1; overflow: auto; padding: 14px; position: relative; }
+
+/* Gallery Grid */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(var(--card-w, 210px), 1fr));
+  gap: 10px;
+}
+.card {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 5px;
+  overflow: hidden; display: flex; flex-direction: column; transition: border-color .12s;
+}
+.card:hover { border-color: var(--border-strong); }
+.card-media {
+  position: relative; aspect-ratio: 16 / 10; background: #0e0e10; overflow: hidden;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  border-bottom: 1px solid var(--border);
+}
+.card-media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scrub-canvas { width: 100%; height: 100%; background-repeat: no-repeat; background-position: 0% 50%; }
+.scrub-bar {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: rgba(0,0,0,0.55);
+  opacity: 0; transition: opacity .12s;
+}
+.card-media:hover .scrub-bar { opacity: 1; }
+.scrub-fill { height: 100%; width: 0%; background: var(--text-strong); }
+
+.placeholder-icon {
+  display: flex; flex-direction: column; align-items: center; gap: 5px;
+  color: var(--text-muted); font-size: 10.5px; letter-spacing: .04em;
+}
+.placeholder-ext {
+  padding: 3px 8px; border-radius: 3px; border: 1px solid var(--border);
+  background: var(--surface); font-size: 11.5px; font-weight: 600; color: var(--text-dim);
+}
+
+.card-badges {
+  position: absolute; top: 6px; left: 6px; right: 6px;
+  display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; gap: 4px;
+}
+.badge {
+  font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 3px;
+  background: var(--tag-def-bg); color: #ececef; letter-spacing: .02em;
+  border: 1px solid rgba(255,255,255,0.1);
+}
+.badge.r3d { background: var(--tag-r3d-bg); }
+.badge.pro { background: var(--tag-pro-bg); }
+.badge.seq { background: var(--tag-seq-bg); }
+.badge.raw { background: var(--tag-raw-bg); }
+.badge.vid { background: var(--tag-vid-bg); }
+.badge.aud { background: var(--tag-aud-bg); }
+.badge-dur {
+  position: absolute; right: 6px; bottom: 6px; font-size: 10px; font-weight: 500;
+  padding: 1px 5px; border-radius: 3px; background: rgba(12,12,14,0.82); color: #e4e4e7;
+  font-variant-numeric: tabular-nums;
+}
+
+.card-body { padding: 8px 9px; display: flex; flex-direction: column; gap: 3px; flex: 1; }
+.card-title {
+  font-weight: 500; font-size: 12px; color: var(--text-strong);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card-title a:hover { color: var(--accent-hover); text-decoration: underline; }
+.card-meta {
+  font-size: 11px; color: var(--text-dim); display: flex; justify-content: space-between; gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.card-tech {
+  font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.card-actions {
+  display: flex; gap: 5px; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border);
+}
+.mini-btn {
+  flex: 1; height: 22px; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 11px; border-radius: 3px; border: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-dim); cursor: pointer;
+}
+.mini-btn:hover { background: var(--hover); color: var(--text-strong); border-color: var(--border-strong); }
+
+.card.folder-card .card-media { background: var(--surface-2); color: var(--text-dim); }
+
+/* Table List View */
+.table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: 5px; overflow: hidden; }
+table.file-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.file-table th {
+  text-align: left; padding: 8px 10px; font-size: 11px; font-weight: 600; color: var(--text-muted);
+  background: var(--surface-2); border-bottom: 1px solid var(--border); cursor: pointer; user-select: none;
+}
+table.file-table th:hover { color: var(--text-strong); }
+table.file-table td {
+  padding: 5px 10px; border-bottom: 1px solid var(--border); vertical-align: middle;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+table.file-table tbody tr:hover { background: var(--hover); }
+.row-thumb {
+  width: 44px; height: 28px; border-radius: 3px; overflow: hidden; background: #0e0e10;
+  display: inline-flex; align-items: center; justify-content: center;
+  margin-right: 8px; flex-shrink: 0; cursor: pointer; border: 1px solid var(--border);
+}
+.row-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.name-cell { display: flex; align-items: center; min-width: 0; }
+.name-text { overflow: hidden; text-overflow: ellipsis; color: var(--text-strong); }
+.name-text a:hover { color: var(--accent-hover); text-decoration: underline; }
+.num { text-align: right; font-variant-numeric: tabular-nums; color: var(--text-dim); }
+.row-ops { display: flex; gap: 4px; justify-content: flex-end; }
+.row-ops .mini-btn { flex: 0 0 auto; padding: 0 7px; }
+
+.load-more { text-align: center; padding: 14px; color: var(--text-muted); font-size: 11.5px; }
+
+.footer {
+  height: 30px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px;
+  background: var(--surface); border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-dim);
+  flex-shrink: 0; font-variant-numeric: tabular-nums;
+}
+
+/* Modal / Lightbox */
+.modal-backdrop {
+  position: fixed; inset: 0; background: rgba(10, 10, 12, 0.78);
+  display: none; align-items: center; justify-content: center; z-index: 1000; padding: 20px;
+}
+.modal-backdrop.open { display: flex; }
+.lightbox {
+  width: min(1020px, 96vw); max-height: 90vh; background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 6px; overflow: hidden;
+  display: flex; flex-direction: column; box-shadow: var(--shadow);
+}
+.lb-head {
+  height: 42px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px;
+  border-bottom: 1px solid var(--border); gap: 12px;
+}
+.lb-title { font-weight: 600; font-size: 13px; color: var(--text-strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-body { display: grid; grid-template-columns: 1.55fr 1fr; min-height: 360px; overflow: auto; }
+@media (max-width: 820px) { .lb-body { grid-template-columns: 1fr; } }
+.lb-stage {
+  background: #0d0d0f; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: 16px; min-height: 300px;
+}
+.lb-preview-box {
+  width: 100%; max-height: 440px; display: flex; align-items: center; justify-content: center; overflow: hidden;
+}
+.lb-preview-box img { max-width: 100%; max-height: 430px; border-radius: 3px; object-fit: contain; }
+.lb-strip-frames { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
+.lb-strip-thumb {
+  width: 92px; height: 56px; border-radius: 3px; border: 1.5px solid var(--border);
+  background-repeat: no-repeat; cursor: pointer; opacity: 0.65;
+}
+.lb-strip-thumb.active, .lb-strip-thumb:hover { border-color: var(--text-strong); opacity: 1; }
+
+.lb-info {
+  padding: 14px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 12px; overflow: auto;
+}
+.meta-grid { display: grid; grid-template-columns: 82px 1fr; gap: 6px 10px; font-size: 12px; }
+.meta-k { color: var(--text-muted); }
+.meta-v { color: var(--text); word-break: break-all; }
+.seq-list {
+  max-height: 190px; overflow: auto; border: 1px solid var(--border); border-radius: 4px;
+  background: var(--surface-2); padding: 4px; font-family: "Cascadia Mono", Consolas, monospace; font-size: 11px;
+}
+.seq-row { display: flex; justify-content: space-between; padding: 2px 6px; border-radius: 3px; }
+.seq-row:hover { background: var(--hover); }
+.warn-box {
+  padding: 7px 9px; border-radius: 4px; background: rgba(158, 132, 83, 0.14);
+  border: 1px solid rgba(158, 132, 83, 0.45); color: #cfb584; font-size: 11.5px;
+}
+
+/* Export Modal */
+.export-box {
+  width: min(780px, 95vw); max-height: 88vh; background: var(--surface);
+  border: 1px solid var(--border-strong); border-radius: 6px; display: flex; flex-direction: column;
+  padding: 14px; gap: 10px; box-shadow: var(--shadow);
+}
+.export-opts { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.export-opts label { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.export-area {
+  width: 100%; height: 320px; background: var(--surface-2); border: 1px solid var(--border);
+  border-radius: 4px; padding: 9px; font-family: "Cascadia Mono", Consolas, monospace;
+  font-size: 11.5px; resize: vertical; color: var(--text);
+}
+
+.toast {
+  position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%) translateY(10px);
+  background: #232327; color: #ececef; border: 1px solid var(--border-strong);
+  padding: 6px 14px; border-radius: 4px; font-size: 12px;
+  opacity: 0; pointer-events: none; transition: all .15s; z-index: 2000; box-shadow: var(--shadow);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>
+      </div>
+      <div>
+        <div class="brand-title" id="appTitle">MediaSnap</div>
+        <div class="brand-sub" id="appStats">Loading...</div>
+      </div>
+    </div>
+
+    <div class="search-wrap">
+      <span class="search-icon">
+        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      </span>
+      <input type="search" id="searchInput" class="search-input" placeholder="搜索文件名、编码或机型 (* ? > >>)">
+      <button class="search-help" id="searchHelpBtn" title="搜索语法帮助">?</button>
+    </div>
+
+    <div class="drive-bar" id="driveBar" title="硬盘重插后盘符变化时，直接在此修改盘符，所有链接实时更新">
+      <span class="drive-label">盘符</span>
+      <input type="text" id="driveInput" class="drive-input" placeholder="E:\">
+      <button class="drive-chip" data-drv="D:\">D:</button>
+      <button class="drive-chip" data-drv="E:\">E:</button>
+      <button class="drive-chip" data-drv="F:\">F:</button>
+      <button class="drive-chip" data-drv="G:\">G:</button>
+    </div>
+
+    <div class="top-actions">
+      <button class="btn" id="btnExport">导出</button>
+      <button class="btn" id="btnTheme" title="切换深色/浅色模式">外观</button>
+    </div>
+  </header>
+
+  <div class="main">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-head">
+        <span>目录树</span>
+        <span id="treeCount"></span>
+      </div>
+      <div class="tree" id="treeContainer"></div>
+    </aside>
+    <div class="splitter" id="splitter"></div>
+
+    <section class="workspace">
+      <div class="subbar">
+        <div class="breadcrumbs" id="breadcrumbs"></div>
+        <div class="filter-pills" id="filterPills">
+          <button class="pill active" data-kind="all">全部</button>
+          <button class="pill" data-kind="video_all">视频</button>
+          <button class="pill" data-kind="pro_video">R3D/专业</button>
+          <button class="pill" data-kind="sequence">序列</button>
+          <button class="pill" data-kind="raw_photo">RAW</button>
+          <button class="pill" data-kind="photo">照片</button>
+        </div>
+        <div class="view-controls">
+          <input type="range" id="cardSize" class="size-slider" min="150" max="340" value="210" title="缩略图尺寸">
+          <button class="btn active" id="btnViewGrid" title="画廊视图">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+          </button>
+          <button class="btn" id="btnViewList" title="列表视图">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="viewport" id="viewport"></div>
+
+      <footer class="footer">
+        <span id="footerSummary"></span>
+        <span id="footerMeta"></span>
+      </footer>
+    </section>
+  </div>
+</div>
+
+<!-- Lightbox Modal -->
+<div class="modal-backdrop" id="lbModal">
+  <div class="lightbox">
+    <div class="lb-head">
+      <div class="lb-title" id="lbTitle"></div>
+      <div style="display:flex;gap:6px;flex-shrink:0;">
+        <button class="btn" id="lbPrev">上一个</button>
+        <button class="btn" id="lbNext">下一个</button>
+        <button class="btn" id="lbClose">关闭</button>
+      </div>
+    </div>
+    <div class="lb-body">
+      <div class="lb-stage">
+        <div class="lb-preview-box" id="lbPreview"></div>
+        <div class="lb-strip-frames" id="lbStrip"></div>
+      </div>
+      <div class="lb-info">
+        <div class="meta-grid" id="lbMeta"></div>
+        <div id="lbExtra"></div>
+        <div style="display:flex;gap:6px;margin-top:auto;flex-wrap:wrap;" id="lbActions"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Export Modal -->
+<div class="modal-backdrop" id="exportModal">
+  <div class="export-box">
+    <div style="display:flex;justify-content:space-between;align-items:center;">
+      <strong style="font-size:13.5px;color:var(--text-strong);">导出当前视图（搜索 * 可导出全盘）</strong>
+      <button class="btn" id="expClose">关闭</button>
+    </div>
+    <div class="export-opts">
+      <span style="color:var(--text-muted)">内容</span>
+      <label><input type="checkbox" id="expFiles" checked> 文件</label>
+      <label><input type="checkbox" id="expDirs"> 文件夹</label>
+      <label><input type="checkbox" id="expFullPath"> 完整路径</label>
+      <span style="color:var(--text-muted);margin-left:8px;">格式</span>
+      <label><input type="radio" name="expFmt" value="plain" checked> Plain Text</label>
+      <label><input type="radio" name="expFmt" value="csv"> CSV</label>
+      <label><input type="radio" name="expFmt" value="json"> JSON</label>
+    </div>
+    <div class="export-opts" id="expColsWrap">
+      <span style="color:var(--text-muted)">列</span>
+      <label><input type="checkbox" id="colPath" checked> 路径</label>
+      <label><input type="checkbox" id="colType" checked> 类型</label>
+      <label><input type="checkbox" id="colSize" checked> 大小</label>
+      <label><input type="checkbox" id="colDate" checked> 修改时间</label>
+      <label><input type="checkbox" id="colCodec" checked> 编码</label>
+      <label><input type="checkbox" id="colRes" checked> 分辨率/帧率</label>
+    </div>
+    <textarea id="expText" class="export-area" readonly></textarea>
+    <div style="display:flex;justify-content:flex-end;gap:8px;">
+      <button class="btn" id="expCopy">复制文本</button>
+      <button class="btn btn-primary" id="expSave">保存文件</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script id="snapshot-data" type="application/json">__SNAPSHOT_JSON__</script>
+<script>
+(function() {
+  const DATA = JSON.parse(document.getElementById('snapshot-data').textContent);
+  const dirs = DATA.dirs || [];
+  const rootSize = Math.max(1, DATA.total_size || 1);
+
+  const SVG_FOLDER = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+  const SVG_FOLDER_LG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+
+  const storageKey = 'mediasnap_drv_' + (DATA.title || 'default');
+  let linkRoot = localStorage.getItem(storageKey) ?? (DATA.link_root || DATA.source_root || '');
+  let currentDirId = 0;
+  let viewMode = 'grid';
+  let kindFilter = 'all';
+  let searchQuery = '';
+  let sortCol = 'name';
+  let sortAsc = true;
+  let expandedDirs = new Set([0]);
+  let currentItems = [];
+  let renderedCount = 0;
+  const CHUNK_SIZE = 160;
+  let lbItems = [];
+  let lbIndex = -1;
+
+  const $ = id => document.getElementById(id);
+  const treeEl = $('treeContainer');
+  const viewportEl = $('viewport');
+  const breadcrumbsEl = $('breadcrumbs');
+  const searchEl = $('searchInput');
+  const driveEl = $('driveInput');
+
+  const savedTheme = localStorage.getItem('mediasnap_theme') || 'dark';
+  document.documentElement.setAttribute('data-theme', savedTheme);
+  $('btnTheme').onclick = () => {
+    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+    document.documentElement.setAttribute('data-theme', next);
+    localStorage.setItem('mediasnap_theme', next);
+  };
+
+  $('appTitle').textContent = DATA.title || 'MediaSnap';
+  $('appStats').textContent = `${DATA.total_files.toLocaleString()} 项 · ${DATA.total_dirs.toLocaleString()} 目录 · ${fmtBytes(DATA.total_size)}`;
+  $('treeCount').textContent = `${DATA.total_dirs}`;
+  $('footerMeta').textContent = `${DATA.generated_at} · ${DATA.app_name} ${DATA.app_version}`;
+  driveEl.value = linkRoot;
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+  function fmtBytes(b) {
+    if (!b || b < 0) return '0 B';
+    const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+    let i = 0, v = Number(b);
+    while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
+    return (i === 0 ? v.toFixed(0) : i <= 1 ? v.toFixed(1) : v.toFixed(2)) + ' ' + u[i];
+  }
+  function fmtDate(ts) {
+    if (!ts) return '-';
+    const d = new Date(ts * 1000);
+    const p = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+  function fmtDur(sec) {
+    if (!sec || sec <= 0) return '';
+    const s = Math.round(sec);
+    const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+    const p = n => String(n).padStart(2, '0');
+    return h > 0 ? `${h}:${p(m)}:${p(r)}` : `${p(m)}:${p(r)}`;
+  }
+  function toast(msg) {
+    const t = $('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    clearTimeout(toast._tm);
+    toast._tm = setTimeout(() => t.classList.remove('show'), 2200);
+  }
+  function copyText(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => toast('已复制: ' + text)).catch(() => fallbackCopy(text));
+    } else fallbackCopy(text);
+  }
+  function fallbackCopy(text) {
+    const ta = document.createElement('textarea');
+    ta.value = text; document.body.appendChild(ta); ta.select();
+    document.execCommand('copy'); document.body.removeChild(ta);
+    toast('已复制: ' + text);
+  }
+
+  function getTargetFileName(file) {
+    return (file.seq && file.seq.first_file) ? file.seq.first_file : file.name;
+  }
+  function buildLocalPath(dir, file) {
+    let base = (linkRoot || '').trim();
+    const fname = file ? getTargetFileName(file) : '';
+    if (!base) {
+      const rel = dir.rel ? dir.rel.replace(/\//g, '\\') : '';
+      return [rel, fname].filter(Boolean).join('\\');
+    }
+    if (/^https?:\/\//i.test(base)) {
+      const b = base.replace(/\/+$/, '');
+      const parts = [dir.rel, fname].filter(Boolean).map(seg => seg.split('/').map(encodeURIComponent).join('/'));
+      return b + '/' + parts.join('/');
+    }
+    // POSIX / macOS absolute path (e.g. /Volumes/SSD_01/Shoot)
+    if (base.startsWith('/') && !base.startsWith('//')) {
+      const b = base.replace(/\/+$/, '');
+      const tail = [dir.rel, fname].filter(Boolean).join('/');
+      return tail ? `${b}/${tail}` : (b || '/');
+    }
+    // Windows drive or UNC path
+    const rel = dir.rel ? dir.rel.replace(/\//g, '\\') : '';
+    base = base.replace(/\//g, '\\').replace(/\\+$/, '');
+    if (/^[a-zA-Z]:$/.test(base)) base += '\\';
+    const tail = [rel, fname].filter(Boolean).join('\\');
+    if (!tail) return base;
+    return base.endsWith('\\') ? base + tail : base + '\\' + tail;
+  }
+  function buildHref(dir, file) {
+    const local = buildLocalPath(dir, file);
+    if (/^https?:\/\//i.test(local)) return local;
+    let normalized = local.replace(/\\/g, '/');
+    if (/^[a-zA-Z]:\//.test(normalized)) {
+      return 'file:///' + normalized.split('/').map((p, idx) => idx === 0 ? p : encodeURIComponent(p)).join('/');
+    }
+    if (normalized.startsWith('//')) {
+      return 'file:' + normalized.split('/').map(encodeURIComponent).join('/');
+    }
+    if (normalized.startsWith('/')) {
+      return 'file://' + normalized.split('/').map(encodeURIComponent).join('/');
+    }
+    return normalized.split('/').map(encodeURIComponent).join('/');
+  }
+  function buildRevealHref(dir, file) {
+    return 'mediasnap://reveal?path=' + encodeURIComponent(buildLocalPath(dir, file));
+  }
+
+  function getBadgeInfo(file) {
+    if (file.seq) return { text: file.seq.kind_label || 'SEQ', cls: file.ext.toLowerCase() === 'r3d' ? 'r3d' : 'seq' };
+    const ext = (file.ext || '').toUpperCase();
+    const codec = (file.meta && file.meta.codec) ? file.meta.codec : '';
+    if (ext === 'R3D') return { text: 'R3D', cls: 'r3d' };
+    if (codec.includes('ProRes RAW')) return { text: 'PRORES RAW', cls: 'pro' };
+    if (file.kind === 'pro_video') return { text: ext || 'PRO', cls: 'pro' };
+    if (file.kind === 'raw_photo') return { text: ext || 'RAW', cls: 'raw' };
+    if (file.kind === 'video') return { text: ext || 'VID', cls: 'vid' };
+    if (file.kind === 'audio') return { text: ext || 'AUD', cls: 'aud' };
+    if (file.kind === 'photo') return { text: ext || 'IMG', cls: '' };
+    return { text: ext || 'FILE', cls: '' };
+  }
+
+  function renderTree() {
+    const out = [];
+    function walk(id, depth) {
+      const d = dirs[id];
+      if (!d) return;
+      const hasKids = d.subdirs && d.subdirs.length > 0;
+      const isExp = expandedDirs.has(id);
+      const pct = Math.min(100, Math.round((d.tree_size / rootSize) * 100));
+      out.push(
+        `<div class="tree-row${id === currentDirId && !searchQuery ? ' active' : ''}" data-dir="${id}" style="padding-left:${6 + depth * 14}px" title="${esc(d.name)} (${fmtBytes(d.tree_size)}, ${d.tree_files} 项)">` +
+        `<span class="tree-toggle" data-toggle="${id}">${hasKids ? (isExp ? '▾' : '▸') : ''}</span>` +
+        `<span style="color:var(--text-muted)">${SVG_FOLDER}</span>` +
+        `<span class="tree-name">${esc(d.name)}</span>` +
+        `<span class="tree-size">${fmtBytes(d.tree_size)}</span>` +
+        (pct >= 2 ? `<div class="tree-bar" style="width:${pct}%"></div>` : '') +
+        `</div>`
+      );
+      if (hasKids && isExp) {
+        for (const sid of d.subdirs) walk(sid, depth + 1);
+      }
+    }
+    if (dirs.length) walk(0, 0);
+    treeEl.innerHTML = out.join('');
+  }
+
+  treeEl.addEventListener('click', e => {
+    const tgl = e.target.closest('[data-toggle]');
+    if (tgl) {
+      const id = Number(tgl.dataset.toggle);
+      if (expandedDirs.has(id)) expandedDirs.delete(id);
+      else expandedDirs.add(id);
+      renderTree();
+      return;
+    }
+    const row = e.target.closest('[data-dir]');
+    if (row) {
+      searchEl.value = ''; searchQuery = '';
+      openDir(Number(row.dataset.dir));
+    }
+  });
+
+  function expandAncestors(id) {
+    let cur = id;
+    while (cur !== null && cur !== undefined) {
+      expandedDirs.add(cur);
+      const p = dirs[cur] ? dirs[cur].parent : null;
+      if (p === cur) break;
+      cur = p;
+    }
+  }
+
+  function openDir(id, pushHash = true) {
+    if (!dirs[id]) return;
+    currentDirId = id;
+    expandAncestors(id);
+    if (pushHash) {
+      const targetHash = '#' + (dirs[id].rel || '');
+      if (location.hash !== targetHash) history.replaceState(null, '', targetHash);
+    }
+    renderTree();
+    renderBreadcrumbs();
+    rebuildItems();
+  }
+
+  function renderBreadcrumbs() {
+    if (searchQuery) {
+      breadcrumbsEl.innerHTML = `<span class="crumb current">搜索: ${esc(searchQuery)}</span>`;
+      return;
+    }
+    const chain = [];
+    let cur = currentDirId;
+    while (cur !== null && cur !== undefined && dirs[cur]) {
+      chain.push(dirs[cur]);
+      cur = dirs[cur].parent;
+    }
+    chain.reverse();
+    breadcrumbsEl.innerHTML = chain.map((d, idx) =>
+      (idx > 0 ? `<span class="crumb-sep">/</span>` : '') +
+      `<span class="crumb${idx === chain.length - 1 ? ' current' : ''}" data-crumb="${d.id}">${esc(d.name)}</span>`
+    ).join('');
+  }
+  breadcrumbsEl.addEventListener('click', e => {
+    const c = e.target.closest('[data-crumb]');
+    if (c) openDir(Number(c.dataset.crumb));
+  });
+
+  function matchesKind(file) {
+    if (kindFilter === 'all') return true;
+    if (kindFilter === 'video_all') return file.kind === 'video' || file.kind === 'pro_video' || file.kind === 'sequence';
+    return file.kind === kindFilter;
+  }
+
+  function isDescendant(dirId, ancestorId) {
+    let cur = dirId;
+    while (cur !== null && cur !== undefined && dirs[cur]) {
+      if (cur === ancestorId) return true;
+      cur = dirs[cur].parent;
+    }
+    return false;
+  }
+
+  function buildMatcher(raw) {
+    let q = raw.trim().toLowerCase();
+    let scope = 'all';
+    if (q.startsWith('>>')) { scope = 'sub'; q = q.slice(2).trim(); }
+    else if (q.startsWith('>')) { scope = 'cur'; q = q.slice(1).trim(); }
+    let testFn;
+    if (!q || q === '*') testFn = () => true;
+    else if (q.includes('*') || q.includes('?')) {
+      const escaped = q.replace(/[-[\]{}()+.,\\^$|#\s]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.');
+      const re = new RegExp(escaped, 'i');
+      testFn = s => re.test(s);
+    } else testFn = s => s.toLowerCase().includes(q);
+    return { scope, testFn };
+  }
+
+  function rebuildItems() {
+    const items = [];
+    if (searchQuery) {
+      const { scope, testFn } = buildMatcher(searchQuery);
+      for (const d of dirs) {
+        if (scope === 'cur' && d.id !== currentDirId) continue;
+        if (scope === 'sub' && !isDescendant(d.id, currentDirId)) continue;
+        if (kindFilter === 'all' && d.id !== 0 && testFn(d.name)) {
+          if (!(scope === 'cur' && d.parent !== currentDirId)) {
+            items.push({ isDir: true, dirId: d.id, dir: d, name: d.name, size: d.tree_size, mtime: d.mtime });
+          }
+        }
+        for (const f of d.files) {
+          if (!matchesKind(f)) continue;
+          const hay = f.name + ' ' + ((f.meta && f.meta.codec) || '') + ' ' + ((f.meta && f.meta.cam) || '');
+          if (testFn(hay)) items.push({ isDir: false, dir: d, file: f, name: f.name, size: f.size, mtime: f.mtime });
+        }
+      }
+    } else {
+      const d = dirs[currentDirId];
+      if (d) {
+        if (kindFilter === 'all') {
+          for (const sid of d.subdirs) {
+            const sd = dirs[sid];
+            items.push({ isDir: true, dirId: sid, dir: sd, name: sd.name, size: sd.tree_size, mtime: sd.mtime });
+          }
+        }
+        for (const f of d.files) {
+          if (!matchesKind(f)) continue;
+          items.push({ isDir: false, dir: d, file: f, name: f.name, size: f.size, mtime: f.mtime });
+        }
+      }
+    }
+
+    items.sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      let cmp = 0;
+      if (sortCol === 'size') cmp = (a.size || 0) - (b.size || 0);
+      else if (sortCol === 'mtime') cmp = (a.mtime || 0) - (b.mtime || 0);
+      else if (sortCol === 'ext') cmp = ((a.file && a.file.ext) || '').localeCompare((b.file && b.file.ext) || '');
+      else cmp = a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: 'base' });
+      return sortAsc ? cmp : -cmp;
+    });
+
+    currentItems = items;
+    lbItems = items.filter(it => !it.isDir);
+    renderedCount = 0;
+
+    let dirCnt = 0, fileCnt = 0, totalSz = 0;
+    for (const it of items) {
+      if (it.isDir) dirCnt++; else fileCnt++;
+      totalSz += it.size || 0;
+    }
+    $('footerSummary').textContent = `${dirCnt} 个文件夹 · ${fileCnt} 个条目 · ${fmtBytes(totalSz)}`;
+    renderViewport(true);
+  }
+
+  function renderViewport(reset) {
+    if (reset) {
+      viewportEl.scrollTop = 0;
+      renderedCount = 0;
+      if (currentItems.length === 0) {
+        viewportEl.innerHTML = `<div class="load-more" style="padding:60px 20px;">当前视图无匹配内容</div>`;
+        return;
+      }
+      if (viewMode === 'grid') {
+        viewportEl.innerHTML = `<div class="grid" id="gridRoot"></div><div class="load-more" id="loadMoreSentinel"></div>`;
+      } else {
+        const arrow = col => sortCol === col ? (sortAsc ? ' ▲' : ' ▼') : '';
+        viewportEl.innerHTML =
+          `<div class="table-wrap"><table class="file-table"><thead><tr>` +
+          `<th style="width:42%" data-sort="name">名称${arrow('name')}</th>` +
+          `<th style="width:19%" data-sort="ext">格式与规格${arrow('ext')}</th>` +
+          `<th style="width:11%;text-align:right" data-sort="size">大小${arrow('size')}</th>` +
+          `<th style="width:15%" data-sort="mtime">修改时间${arrow('mtime')}</th>` +
+          `<th style="width:13%;text-align:right">操作</th>` +
+          `</tr></thead><tbody id="tableBody"></tbody></table></div><div class="load-more" id="loadMoreSentinel"></div>`;
+      }
+    }
+
+    const nextEnd = Math.min(currentItems.length, renderedCount + CHUNK_SIZE);
+    const slice = currentItems.slice(renderedCount, nextEnd);
+    const startIdx = renderedCount;
+    renderedCount = nextEnd;
+
+    if (viewMode === 'grid') {
+      const container = $('gridRoot');
+      if (container) container.insertAdjacentHTML('beforeend', slice.map((it, i) => renderCard(it, startIdx + i)).join(''));
+    } else {
+      const tbody = $('tableBody');
+      if (tbody) tbody.insertAdjacentHTML('beforeend', slice.map((it, i) => renderRow(it, startIdx + i)).join(''));
+    }
+
+    const sentinel = $('loadMoreSentinel');
+    if (sentinel) {
+      sentinel.textContent = renderedCount < currentItems.length
+        ? `已显示 ${renderedCount} / ${currentItems.length} 项 — 向下滚动加载更多`
+        : '';
+    }
+  }
+
+  function renderCard(it, idx) {
+    if (it.isDir) {
+      return (
+        `<div class="card folder-card" data-open-dir="${it.dirId}">` +
+        `<div class="card-media">${SVG_FOLDER_LG}</div>` +
+        `<div class="card-body">` +
+        `<div class="card-title" title="${esc(it.name)}">${esc(it.name)}</div>` +
+        `<div class="card-meta"><span>${it.dir.tree_files} 项</span><span>${fmtBytes(it.size)}</span></div>` +
+        `<div class="card-tech">${fmtDate(it.mtime)}</div>` +
+        `</div></div>`
+      );
+    }
+    const f = it.file;
+    const badge = getBadgeInfo(f);
+    const frames = f.thumb_frames || 1;
+    let mediaHtml = '';
+    if (f.thumb && frames > 1) {
+      mediaHtml =
+        `<div class="scrub-canvas" data-frames="${frames}" style="background-image:url('${esc(f.thumb)}');background-size:${frames * 100}% 100%;"></div>` +
+        `<div class="scrub-bar"><div class="scrub-fill"></div></div>`;
+    } else if (f.thumb) {
+      mediaHtml = `<img src="${esc(f.thumb)}" loading="lazy" decoding="async" alt="">`;
+    } else {
+      mediaHtml = `<div class="placeholder-icon"><div class="placeholder-ext">${esc(badge.text)}</div><span>${f.meta && f.meta.codec ? esc(f.meta.codec) : 'NO PREVIEW'}</span></div>`;
+    }
+
+    const durStr = f.meta && f.meta.dur ? fmtDur(f.meta.dur) : (f.seq ? `${f.seq.frame_count}F` : '');
+    const resStr = (f.meta && f.meta.w && f.meta.h) ? `${f.meta.w}×${f.meta.h}` : '';
+    const fpsStr = (f.meta && f.meta.fps) ? `${f.meta.fps}p` : '';
+    const techParts = [resStr, fpsStr, f.meta && f.meta.cam, f.meta && f.meta.codec].filter(Boolean);
+    const href = buildHref(it.dir, f);
+
+    return (
+      `<div class="card" data-item-idx="${idx}">` +
+      `<div class="card-media" data-lb-idx="${idx}">` +
+      mediaHtml +
+      `<div class="card-badges"><span class="badge ${badge.cls}">${esc(badge.text)}</span>` +
+      (frames > 1 ? `<span class="badge">${frames}F</span>` : '') +
+      `</div>` +
+      (durStr ? `<span class="badge-dur">${esc(durStr)}</span>` : '') +
+      `</div>` +
+      `<div class="card-body">` +
+      `<div class="card-title" title="${esc(f.name)}">${DATA.link_files ? `<a href="${esc(href)}" target="_blank">${esc(f.name)}</a>` : esc(f.name)}</div>` +
+      `<div class="card-meta"><span>${fmtBytes(f.size)}</span><span>${fmtDate(f.mtime)}</span></div>` +
+      `<div class="card-tech" title="${esc(techParts.join(' · '))}">${esc(techParts.join(' · ') || (searchQuery ? it.dir.rel || '/' : ''))}</div>` +
+      `<div class="card-actions">` +
+      `<button class="mini-btn" data-copy-idx="${idx}">复制路径</button>` +
+      `<a class="mini-btn" href="${esc(buildRevealHref(it.dir, f))}">定位盘符</a>` +
+      `</div></div></div>`
+    );
+  }
+
+  function renderRow(it, idx) {
+    if (it.isDir) {
+      return (
+        `<tr data-open-dir="${it.dirId}" style="cursor:pointer">` +
+        `<td><div class="name-cell"><span style="margin-right:8px;color:var(--text-muted)">${SVG_FOLDER}</span><span class="name-text">${esc(it.name)}</span></div></td>` +
+        `<td style="color:var(--text-muted)">文件夹 (${it.dir.tree_files})</td>` +
+        `<td class="num">${fmtBytes(it.size)}</td>` +
+        `<td style="color:var(--text-dim)">${fmtDate(it.mtime)}</td>` +
+        `<td class="row-ops"></td></tr>`
+      );
+    }
+    const f = it.file;
+    const badge = getBadgeInfo(f);
+    const frames = f.thumb_frames || 1;
+    let thumbHtml = '';
+    if (f.thumb && frames > 1) {
+      thumbHtml = `<div class="row-thumb" data-lb-idx="${idx}"><div style="width:100%;height:100%;background:url('${esc(f.thumb)}') 0% 50% / ${frames * 100}% 100% no-repeat;"></div></div>`;
+    } else if (f.thumb) {
+      thumbHtml = `<div class="row-thumb" data-lb-idx="${idx}"><img src="${esc(f.thumb)}" loading="lazy" decoding="async" alt=""></div>`;
+    } else {
+      thumbHtml = `<div class="row-thumb" data-lb-idx="${idx}" style="font-size:9px;color:var(--text-muted)">${esc((f.ext || '-').toUpperCase().slice(0,4))}</div>`;
+    }
+    const tech = [
+      f.meta && f.meta.w && f.meta.h ? `${f.meta.w}×${f.meta.h}` : '',
+      f.meta && f.meta.fps ? `${f.meta.fps}p` : '',
+      f.meta && f.meta.dur ? fmtDur(f.meta.dur) : '',
+      f.seq ? `${f.seq.frame_count}F` : '',
+    ].filter(Boolean).join(' · ');
+    const href = buildHref(it.dir, f);
+
+    return (
+      `<tr>` +
+      `<td><div class="name-cell">${thumbHtml}<span class="name-text" title="${esc(f.name)}">${DATA.link_files ? `<a href="${esc(href)}" target="_blank">${esc(f.name)}</a>` : esc(f.name)}</span></div></td>` +
+      `<td><span class="badge ${badge.cls}" style="margin-right:6px;">${esc(badge.text)}</span><span style="color:var(--text-dim);font-size:11.5px;">${esc(tech)}</span></td>` +
+      `<td class="num">${fmtBytes(f.size)}</td>` +
+      `<td style="color:var(--text-dim)">${fmtDate(f.mtime)}</td>` +
+      `<td><div class="row-ops">` +
+      `<button class="mini-btn" data-lb-idx="${idx}">详情</button>` +
+      `<button class="mini-btn" data-copy-idx="${idx}">路径</button>` +
+      `<a class="mini-btn" href="${esc(buildRevealHref(it.dir, f))}">定位</a>` +
+      `</div></td></tr>`
+    );
+  }
+
+  viewportEl.addEventListener('scroll', () => {
+    if (renderedCount < currentItems.length && viewportEl.scrollTop + viewportEl.clientHeight >= viewportEl.scrollHeight - 400) {
+      renderViewport(false);
+    }
+  });
+
+  viewportEl.addEventListener('mousemove', e => {
+    const scrub = e.target.closest('.scrub-canvas');
+    if (!scrub) return;
+    const frames = Number(scrub.dataset.frames || 1);
+    if (frames <= 1) return;
+    const rect = scrub.getBoundingClientRect();
+    const ratio = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / Math.max(1, rect.width)));
+    const idx = Math.floor(ratio * frames);
+    const pct = frames > 1 ? (idx / (frames - 1)) * 100 : 0;
+    scrub.style.backgroundPosition = `${pct}% 50%`;
+    const fill = scrub.parentElement.querySelector('.scrub-fill');
+    if (fill) fill.style.width = `${Math.round(ratio * 100)}%`;
+  });
+
+  viewportEl.addEventListener('click', e => {
+    const sortTh = e.target.closest('th[data-sort]');
+    if (sortTh) {
+      const col = sortTh.dataset.sort;
+      if (sortCol === col) sortAsc = !sortAsc; else { sortCol = col; sortAsc = true; }
+      rebuildItems();
+      return;
+    }
+    const copyBtn = e.target.closest('[data-copy-idx]');
+    if (copyBtn) {
+      e.stopPropagation();
+      const it = currentItems[Number(copyBtn.dataset.copyIdx)];
+      if (it) copyText(buildLocalPath(it.dir, it.file));
+      return;
+    }
+    const lbTrigger = e.target.closest('[data-lb-idx]');
+    if (lbTrigger) {
+      const it = currentItems[Number(lbTrigger.dataset.lbIdx)];
+      if (it && !it.isDir) openLightbox(it);
+      return;
+    }
+    const dirTrigger = e.target.closest('[data-open-dir]');
+    if (dirTrigger) {
+      searchEl.value = ''; searchQuery = '';
+      openDir(Number(dirTrigger.dataset.openDir));
+    }
+  });
+
+  function openLightbox(item) {
+    lbIndex = lbItems.indexOf(item);
+    renderLightbox();
+    $('lbModal').classList.add('open');
+  }
+  function renderLightbox() {
+    const it = lbItems[lbIndex];
+    if (!it) return;
+    const f = it.file;
+    const frames = f.thumb_frames || 1;
+    $('lbTitle').textContent = f.name;
+
+    const previewEl = $('lbPreview');
+    const stripEl = $('lbStrip');
+    stripEl.innerHTML = '';
+
+    if (f.thumb && frames > 1) {
+      const setFrame = idx => {
+        const pct = frames > 1 ? (idx / (frames - 1)) * 100 : 0;
+        previewEl.innerHTML = `<div style="width:100%;max-width:600px;aspect-ratio:16/9;border-radius:3px;background:url('${esc(f.thumb)}') ${pct}% 50% / ${frames * 100}% 100% no-repeat;"></div>`;
+        stripEl.querySelectorAll('.lb-strip-thumb').forEach((el, i) => el.classList.toggle('active', i === idx));
+      };
+      for (let i = 0; i < frames; i++) {
+        const pct = (i / (frames - 1)) * 100;
+        const d = document.createElement('div');
+        d.className = 'lb-strip-thumb' + (i === 0 ? ' active' : '');
+        d.style.backgroundImage = `url('${f.thumb}')`;
+        d.style.backgroundSize = `${frames * 100}% 100%`;
+        d.style.backgroundPosition = `${pct}% 50%`;
+        d.onmouseenter = d.onclick = () => setFrame(i);
+        stripEl.appendChild(d);
+      }
+      setFrame(0);
+    } else if (f.thumb) {
+      previewEl.innerHTML = `<img src="${esc(f.thumb)}" alt="">`;
+    } else {
+      const badge = getBadgeInfo(f);
+      previewEl.innerHTML = `<div class="placeholder-icon"><div class="placeholder-ext" style="font-size:16px;padding:8px 16px;">${esc(badge.text)}</div><span>${esc((f.meta && f.meta.note) || '无可用预览图')}</span></div>`;
+    }
+
+    const fullPath = buildLocalPath(it.dir, f);
+    const rows = [
+      ['文件路径', fullPath],
+      ['大小', fmtBytes(f.size)],
+      ['修改时间', fmtDate(f.mtime)],
+      ['编码格式', (f.meta && f.meta.codec) || (f.ext || '-').toUpperCase()],
+    ];
+    if (f.meta && f.meta.w && f.meta.h) rows.push(['分辨率', `${f.meta.w} × ${f.meta.h}`]);
+    if (f.meta && f.meta.fps) rows.push(['帧率', `${f.meta.fps} fps`]);
+    if (f.meta && f.meta.dur) rows.push(['时长', fmtDur(f.meta.dur)]);
+    if (f.meta && f.meta.cam) rows.push(['机型', f.meta.cam]);
+    if (f.meta && f.meta.exif) rows.push(['拍摄参数', f.meta.exif]);
+    if (f.meta && f.meta.note) rows.push(['备注', f.meta.note]);
+    if (f.seq) rows.push(['序列范围', `${f.seq.start_frame} ~ ${f.seq.end_frame}（共 ${f.seq.frame_count} 帧）`]);
+
+    $('lbMeta').innerHTML = rows.map(([k, v]) => `<div class="meta-k">${esc(k)}</div><div class="meta-v">${esc(v)}</div>`).join('');
+
+    let extraHtml = '';
+    if (f.seq) {
+      if (f.seq.missing_frames > 0) {
+        extraHtml += `<div class="warn-box">检测到缺失 ${f.seq.missing_frames} 帧（序列不连续），请核对原始存储卡。</div>`;
+      }
+      if (f.seq.frames && f.seq.frames.length) {
+        extraHtml += `<div style="margin-top:8px;font-size:11.5px;color:var(--text-dim);margin-bottom:4px;">包含文件（${f.seq.frames.length} 项）</div><div class="seq-list">` +
+          f.seq.frames.slice(0, 500).map(fr => `<div class="seq-row"><span>${esc(fr.name)}</span><span>${fmtBytes(fr.size)}</span></div>`).join('') +
+          (f.seq.frames.length > 500 ? `<div class="seq-row" style="color:var(--text-muted)">... 其余 ${f.seq.frames.length - 500} 帧</div>` : '') +
+          `</div>`;
+      }
+    }
+    $('lbExtra').innerHTML = extraHtml;
+
+    $('lbActions').innerHTML =
+      `<a class="btn btn-primary" href="${esc(buildHref(it.dir, f))}" target="_blank">打开原文件</a>` +
+      `<a class="btn" href="${esc(buildRevealHref(it.dir, f))}">在资源管理器中定位</a>` +
+      `<button class="btn" id="lbCopyPath">复制路径</button>`;
+    $('lbCopyPath').onclick = () => copyText(fullPath);
+  }
+  $('lbClose').onclick = () => $('lbModal').classList.remove('open');
+  $('lbPrev').onclick = () => { if (lbIndex > 0) { lbIndex--; renderLightbox(); } };
+  $('lbNext').onclick = () => { if (lbIndex < lbItems.length - 1) { lbIndex++; renderLightbox(); } };
+  $('lbModal').onclick = e => { if (e.target === $('lbModal')) $('lbModal').classList.remove('open'); };
+
+  let searchTimer = null;
+  searchEl.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      searchQuery = searchEl.value.trim();
+      renderTree(); renderBreadcrumbs(); rebuildItems();
+    }, 180);
+  });
+  $('searchHelpBtn').onclick = () => alert(
+    '搜索语法：\n• * 匹配任意字符，? 匹配单个字符\n• > 仅搜索当前目录\n• >> 搜索当前目录及子目录\n• 支持直接按编码名（如 ProRes / R3D）或相机型号过滤\n• 输入 * 可列出全部条目用于批量导出'
+  );
+
+  driveEl.addEventListener('input', () => {
+    linkRoot = driveEl.value;
+    localStorage.setItem(storageKey, linkRoot);
+    renderViewport(true);
+  });
+  document.querySelectorAll('.drive-chip').forEach(ch => {
+    ch.onclick = () => {
+      linkRoot = ch.dataset.drv;
+      driveEl.value = linkRoot;
+      localStorage.setItem(storageKey, linkRoot);
+      renderViewport(true);
+      toast('盘符映射已切换为 ' + linkRoot);
+    };
+  });
+
+  $('filterPills').addEventListener('click', e => {
+    const p = e.target.closest('.pill');
+    if (!p) return;
+    kindFilter = p.dataset.kind;
+    $('filterPills').querySelectorAll('.pill').forEach(el => el.classList.toggle('active', el === p));
+    rebuildItems();
+  });
+
+  $('btnViewGrid').onclick = () => {
+    viewMode = 'grid';
+    $('btnViewGrid').classList.add('active'); $('btnViewList').classList.remove('active');
+    renderViewport(true);
+  };
+  $('btnViewList').onclick = () => {
+    viewMode = 'list';
+    $('btnViewList').classList.add('active'); $('btnViewGrid').classList.remove('active');
+    renderViewport(true);
+  };
+  $('cardSize').addEventListener('input', e => {
+    document.documentElement.style.setProperty('--card-w', e.target.value + 'px');
+  });
+
+  const splitter = $('splitter'), sidebar = $('sidebar');
+  let dragging = false;
+  splitter.addEventListener('mousedown', () => { dragging = true; splitter.classList.add('dragging'); });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    sidebar.style.width = Math.max(180, Math.min(520, e.clientX)) + 'px';
+  });
+  window.addEventListener('mouseup', () => { dragging = false; splitter.classList.remove('dragging'); });
+
+  function buildExportText() {
+    const incFiles = $('expFiles').checked, incDirs = $('expDirs').checked, fullPath = $('expFullPath').checked;
+    const fmt = document.querySelector('input[name="expFmt"]:checked').value;
+    const cPath = $('colPath').checked, cType = $('colType').checked, cSize = $('colSize').checked,
+          cDate = $('colDate').checked, cCodec = $('colCodec').checked, cRes = $('colRes').checked;
+    $('expColsWrap').style.opacity = fmt === 'plain' ? '0.45' : '1';
+
+    const rows = currentItems.filter(it => (it.isDir && incDirs) || (!it.isDir && incFiles));
+    if (fmt === 'plain') return rows.map(it => fullPath ? buildLocalPath(it.dir, it.file) : it.name).join('\n');
+    const records = rows.map(it => {
+      const f = it.file;
+      const obj = { name: fullPath ? buildLocalPath(it.dir, f) : it.name };
+      if (cPath) obj.path = buildLocalPath(it.dir, null);
+      if (cType) obj.type = it.isDir ? 'dir' : (f.kind || 'file');
+      if (cSize) obj.size = it.size;
+      if (cDate) obj.date = it.mtime ? new Date(it.mtime * 1000).toISOString() : '';
+      if (cCodec) obj.codec = (f && f.meta && f.meta.codec) || '';
+      if (cRes) obj.resolution = (f && f.meta && f.meta.w && f.meta.h) ? `${f.meta.w}x${f.meta.h}${f.meta.fps ? '@' + f.meta.fps : ''}` : '';
+      return obj;
+    });
+    if (fmt === 'json') return JSON.stringify(records, null, 2);
+    const keys = Object.keys(records[0] || { name: '' });
+    const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    return [keys.map(csvEsc).join(','), ...records.map(r => keys.map(k => csvEsc(r[k])).join(','))].join('\n');
+  }
+
+  $('btnExport').onclick = () => { $('expText').value = buildExportText(); $('exportModal').classList.add('open'); };
+  $('expClose').onclick = () => $('exportModal').classList.remove('open');
+  $('exportModal').onclick = e => { if (e.target === $('exportModal')) $('exportModal').classList.remove('open'); };
+  $('exportModal').querySelectorAll('input').forEach(inp => inp.addEventListener('change', () => { $('expText').value = buildExportText(); }));
+  $('expCopy').onclick = () => copyText($('expText').value);
+  $('expSave').onclick = () => {
+    const fmt = document.querySelector('input[name="expFmt"]:checked').value;
+    const ext = fmt === 'plain' ? 'txt' : fmt;
+    const blob = new Blob([$('expText').value], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `mediasnap_export.${ext}`;
+    a.click();
+    URL.revokeObjectURL(a.href);
+  };
+
+  window.addEventListener('keydown', e => {
+    if (e.key === 'Escape') {
+      $('lbModal').classList.remove('open');
+      $('exportModal').classList.remove('open');
+    } else if ($('lbModal').classList.contains('open')) {
+      if (e.key === 'ArrowLeft' && lbIndex > 0) { lbIndex--; renderLightbox(); }
+      if (e.key === 'ArrowRight' && lbIndex < lbItems.length - 1) { lbIndex++; renderLightbox(); }
+    }
+  });
+
+  const initialRel = decodeURIComponent((location.hash || '').replace(/^#/, ''));
+  const targetDir = initialRel ? dirs.find(d => d.rel === initialRel) : null;
+  openDir(targetDir ? targetDir.id : 0, false);
+})();
+</script>
+</body>
+</html>

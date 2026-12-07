@@ -1,0 +1,23 @@
+# Rust build artifacts
+/target/
+**/target/
+
+# Portable release output
+/dist/
+
+# Vendored third-party sources (cloned in CI / setup)
+/third_party/
+
+# Node & UI build outputs
+/ui/node_modules/
+/ui/dist/
+
+# Downloaded bundled binaries (fetched per-OS during build)
+/src-tauri/resources/bin/
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+*.old
+*.prev

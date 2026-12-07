@@ -1,0 +1,27 @@
+[package]
+name = "mediasnap-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+mediasnap-libraw = { path = "../mediasnap-libraw" }
+serde.workspace = true
+serde_json.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+jwalk.workspace = true
+regex.workspace = true
+once_cell.workspace = true
+image.workspace = true
+webp.workspace = true
+base64.workspace = true
+blake3.workspace = true
+chrono.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.58", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+] }

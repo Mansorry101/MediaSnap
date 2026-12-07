@@ -127,6 +127,8 @@ pub struct ScanSummary {
     pub thumbs_dir: Option<String>,
     #[serde(default)]
     pub auto_spilled: bool,
+    #[serde(default)]
+    pub share_zip: Option<String>,
     pub total_dirs: usize,
     pub total_files: usize,
     pub total_sequences: usize,
@@ -135,6 +137,13 @@ pub struct ScanSummary {
     pub cache_hits: usize,
     pub output_bytes: u64,
     pub elapsed_ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CacheStats {
+    pub path: String,
+    pub file_count: usize,
+    pub total_bytes: u64,
 }
 
 pub fn create_no_window_command(program: &Path) -> Command {

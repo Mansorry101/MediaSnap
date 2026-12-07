@@ -168,17 +168,52 @@ pub struct ThumbCache {
 }
 
 impl ThumbCache {
-    pub fn open_default() -> Option<Self> {
+    pub fn default_dir() -> PathBuf {
         let base = std::env::var_os("LOCALAPPDATA")
             .map(PathBuf::from)
             .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
             .unwrap_or_else(std::env::temp_dir);
-        let dir = base.join("MediaSnap").join("thumb_cache_v1");
+        base.join("MediaSnap").join("thumb_cache_v1")
+    }
+
+    pub fn open_default() -> Option<Self> {
+        let dir = Self::default_dir();
         if fs::create_dir_all(&dir).is_ok() {
             Some(Self { dir })
         } else {
             None
         }
+    }
+
+    pub fn stats_default() -> crate::config::CacheStats {
+        let dir = Self::default_dir();
+        let mut file_count = 0usize;
+        let mut total_bytes = 0u64;
+        if dir.is_dir() {
+            for entry in jwalk::WalkDir::new(&dir).into_iter().flatten() {
+                if entry.file_type().is_file() {
+                    file_count += 1;
+                    if let Ok(m) = entry.metadata() {
+                        total_bytes += m.len();
+                    }
+                }
+            }
+        }
+        crate::config::CacheStats {
+            path: dir.to_string_lossy().to_string(),
+            file_count,
+            total_bytes,
+        }
+    }
+
+    pub fn clear_default() -> Result<crate::config::CacheStats> {
+        let before = Self::stats_default();
+        let dir = Self::default_dir();
+        if dir.exists() {
+            fs::remove_dir_all(&dir).context("remove thumb cache directory")?;
+        }
+        fs::create_dir_all(&dir).context("recreate thumb cache directory")?;
+        Ok(before)
     }
 
     pub fn make_key(

@@ -12,6 +12,9 @@ import {
   SlidersHorizontal,
   Cpu,
   Layers,
+  Archive,
+  Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 
 interface ScanConfig {
@@ -63,6 +66,7 @@ interface ScanSummary {
   output_html: string;
   thumbs_dir: string | null;
   auto_spilled?: boolean;
+  share_zip?: string | null;
   total_dirs: number;
   total_files: number;
   total_sequences: number;
@@ -71,6 +75,12 @@ interface ScanSummary {
   cache_hits: number;
   output_bytes: number;
   elapsed_ms: number;
+}
+
+interface CacheStats {
+  path: string;
+  file_count: number;
+  total_bytes: number;
 }
 
 const DEFAULT_CONFIG: ScanConfig = {
@@ -120,7 +130,21 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [cacheStats, setCacheStats] = useState<CacheStats | null>(null);
+  const [packingZip, setPackingZip] = useState(false);
+  const [clearingCache, setClearingCache] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [spillModal, setSpillModal] = useState<{ html: string; zip: string | null } | null>(null);
   const loadedRef = useRef(false);
+
+  const refreshCacheStats = async () => {
+    try {
+      const st = await invoke<CacheStats>('get_cache_stats');
+      setCacheStats(st);
+    } catch {
+      // ignore outside Tauri
+    }
+  };
 
   const refreshDecoders = async (ffmpeg?: string | null, redline?: string | null) => {
     try {
@@ -146,6 +170,7 @@ export default function App() {
         }
         const proto = await invoke<boolean>('is_protocol_registered');
         setProtocolRegistered(proto);
+        await refreshCacheStats();
       } catch {
         // ignore outside Tauri
       } finally {
@@ -288,6 +313,10 @@ export default function App() {
     try {
       const res = await invoke<ScanSummary>('start_scan', { config: runCfg });
       setSummary(res);
+      refreshCacheStats();
+      if (res.auto_spilled) {
+        setSpillModal({ html: res.output_html, zip: res.share_zip || null });
+      }
       if (runCfg.open_after_generate) {
         await invoke('open_path_in_browser', { path: res.output_html });
       }
@@ -295,6 +324,42 @@ export default function App() {
       setErrorMsg(String(e));
     } finally {
       setRunning(false);
+    }
+  };
+
+  const handlePackShareZip = async () => {
+    if (!summary || packingZip) return;
+    setPackingZip(true);
+    setErrorMsg(null);
+    try {
+      const zipPath = await invoke<string>('pack_share_zip', {
+        outputHtml: summary.output_html,
+        thumbsDir: summary.thumbs_dir,
+      });
+      setSummary((prev) => (prev ? { ...prev, share_zip: zipPath } : prev));
+      setNotice('已打包分享 ZIP：' + zipPath);
+      setTimeout(() => setNotice(null), 4000);
+    } catch (e) {
+      setErrorMsg('打包 ZIP 失败：' + String(e));
+    } finally {
+      setPackingZip(false);
+    }
+  };
+
+  const handleConfirmClearCache = async () => {
+    setClearingCache(true);
+    setErrorMsg(null);
+    try {
+      const cleared = await invoke<CacheStats>('clear_thumb_cache');
+      setConfirmClearOpen(false);
+      await refreshCacheStats();
+      setNotice(`已清理 ${cleared.file_count.toLocaleString()} 个缓存文件（释放 ${fmtBytes(cleared.total_bytes)}）`);
+      setTimeout(() => setNotice(null), 3500);
+    } catch (e) {
+      setErrorMsg('清理缓存失败：' + String(e));
+      setConfirmClearOpen(false);
+    } finally {
+      setClearingCache(false);
     }
   };
 
@@ -350,6 +415,17 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
+          <button
+            className="btn btn-sm"
+            disabled={running}
+            onClick={() => {
+              refreshCacheStats();
+              setConfirmClearOpen(true);
+            }}
+            title="清理本地缩略图缓存（不影响任何原始素材文件）"
+          >
+            <Trash2 size={12} /> 清理缓存{cacheStats && cacheStats.total_bytes > 0 ? ` (${fmtBytes(cacheStats.total_bytes)})` : ''}
+          </button>
           <button
             className="btn btn-sm"
             onClick={toggleProtocol}
@@ -662,10 +738,10 @@ export default function App() {
                   </div>
                   {summary.auto_spilled && (
                     <div style={{ color: '#cfb584', fontSize: 11, marginBottom: 8 }}>
-                      提示：缩略图总量超过浏览器单文件安全阈值，已自动转存至同级 _thumbs 文件夹以防网页崩溃。
+                      缩略图超出单文件上限，已自动转外置目录{summary.share_zip ? '并打包分享 ZIP' : ''}以防浏览器崩溃。
                     </div>
                   )}
-                  <div style={{ display: 'flex', gap: 6 }}>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                     <button
                       className="btn btn-sm"
                       onClick={() => invoke('open_path_in_browser', { path: summary.output_html })}
@@ -676,8 +752,24 @@ export default function App() {
                       className="btn btn-sm"
                       onClick={() => invoke('reveal_in_explorer', { path: summary.output_html })}
                     >
-                      定位文件
+                      定位 HTML
                     </button>
+                    {summary.share_zip ? (
+                      <button
+                        className="btn btn-sm"
+                        onClick={() => invoke('reveal_in_explorer', { path: summary.share_zip! })}
+                      >
+                        <Archive size={12} /> 定位分享 ZIP
+                      </button>
+                    ) : summary.thumbs_dir ? (
+                      <button
+                        className="btn btn-sm"
+                        disabled={packingZip}
+                        onClick={handlePackShareZip}
+                      >
+                        <Archive size={12} /> {packingZip ? '正在打包...' : '打包分享 ZIP'}
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               )}
@@ -782,6 +874,42 @@ export default function App() {
 
             <section className="section">
               <div className="section-title">
+                <span>本地缩略图缓存</span>
+              </div>
+              <div className="form-rows">
+                <div className="form-row">
+                  <label className="form-label">缓存状态</label>
+                  <div className="control-inline">
+                    <span>
+                      {cacheStats
+                        ? `${cacheStats.file_count.toLocaleString()} 个文件 · 占用 ${fmtBytes(cacheStats.total_bytes)}`
+                        : '读取中...'}
+                    </span>
+                    <button
+                      className="btn btn-sm btn-danger"
+                      disabled={running || clearingCache}
+                      onClick={() => {
+                        refreshCacheStats();
+                        setConfirmClearOpen(true);
+                      }}
+                    >
+                      <Trash2 size={12} /> 清理全部缓存
+                    </button>
+                  </div>
+                </div>
+                {cacheStats && (
+                  <div className="form-row">
+                    <label className="form-label">缓存位置</label>
+                    <span className="hint" style={{ fontFamily: 'Consolas, monospace', wordBreak: 'break-all' }}>
+                      {cacheStats.path}
+                    </span>
+                  </div>
+                )}
+              </div>
+            </section>
+
+            <section className="section">
+              <div className="section-title">
                 <span>本地文件定位协议</span>
               </div>
               <div className="form-rows">
@@ -838,6 +966,93 @@ export default function App() {
           )}
         </div>
       </footer>
+
+      {/* Modal 1: Auto-Spill + Share ZIP Notice */}
+      {spillModal && (
+        <div className="dialog-backdrop" onClick={() => setSpillModal(null)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-head">
+              <Archive size={15} /> 已自动打包为 ZIP 分享包
+            </div>
+            <div className="dialog-body">
+              <div>
+                您选择了「单文件内嵌」，但本次生成的缩略图总体积超过浏览器单文件安全上限（120 MB）。为防止网页打开时内存溢出崩溃，程序已自动将缩略图存放至同级 <code style={{ color: 'var(--text-strong)' }}>_thumbs</code> 文件夹，并已为您打包好可直接分享给别人的 ZIP 文件：
+              </div>
+              {spillModal.zip && <div className="dialog-path">{spillModal.zip}</div>}
+              <div className="hint">
+                发给别人时直接发送此 ZIP 文件，对方解压后双击 HTML 即可完整查看全部缩略图与目录。
+              </div>
+            </div>
+            <div className="dialog-foot">
+              <button
+                className="btn"
+                onClick={() => {
+                  invoke('open_path_in_browser', { path: spillModal.html });
+                  setSpillModal(null);
+                }}
+              >
+                <ExternalLink size={12} /> 打开快照
+              </button>
+              {spillModal.zip && (
+                <button
+                  className="btn btn-primary"
+                  onClick={() => {
+                    invoke('reveal_in_explorer', { path: spillModal.zip! });
+                    setSpillModal(null);
+                  }}
+                >
+                  <Archive size={12} /> 定位分享 ZIP
+                </button>
+              )}
+              <button className="btn" onClick={() => setSpillModal(null)}>
+                知道了
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal 2: Clear Thumbnail Cache 2-Step Confirmation */}
+      {confirmClearOpen && (
+        <div className="dialog-backdrop" onClick={() => !clearingCache && setConfirmClearOpen(false)}>
+          <div className="dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="dialog-head">
+              <AlertTriangle size={15} color="#cfb584" /> 确认清理缩略图缓存
+            </div>
+            <div className="dialog-body">
+              <div>
+                确定要清空 MediaSnap 的全部本地缩略图缓存吗？
+              </div>
+              {cacheStats && (
+                <div className="dialog-path">
+                  当前占用：{fmtBytes(cacheStats.total_bytes)}（{cacheStats.file_count.toLocaleString()} 个缓存文件）
+                  <br />
+                  路径：{cacheStats.path}
+                </div>
+              )}
+              <div className="hint">
+                清理缓存仅删除软件加速用的临时缩略图，不会删除或修改您硬盘上的任何原始照片、视频或已生成的 HTML 快照。
+              </div>
+            </div>
+            <div className="dialog-foot">
+              <button
+                className="btn"
+                disabled={clearingCache}
+                onClick={() => setConfirmClearOpen(false)}
+              >
+                取消
+              </button>
+              <button
+                className="btn btn-danger"
+                disabled={clearingCache}
+                onClick={handleConfirmClearCache}
+              >
+                <Trash2 size={12} /> {clearingCache ? '正在清理...' : '确认清理缓存'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

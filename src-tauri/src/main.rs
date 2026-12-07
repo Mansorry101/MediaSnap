@@ -2,8 +2,9 @@
 
 mod protocol;
 
-use mediasnap_core::config::{detect_decoders, DecoderStatus, ScanConfig, ScanSummary};
-use mediasnap_core::run_snapshot;
+use mediasnap_core::config::{detect_decoders, CacheStats, DecoderStatus, ScanConfig, ScanSummary};
+use mediasnap_core::media::thumb::ThumbCache;
+use mediasnap_core::{create_share_zip, run_snapshot};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -77,6 +78,37 @@ fn reveal_in_explorer(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+async fn pack_share_zip(
+    output_html: String,
+    thumbs_dir: Option<String>,
+) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let html = PathBuf::from(&output_html);
+        let td = thumbs_dir.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+        create_share_zip(&html, td.as_deref())
+            .map(|p| p.to_string_lossy().to_string())
+            .map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn get_cache_stats() -> Result<CacheStats, String> {
+    tauri::async_runtime::spawn_blocking(ThumbCache::stats_default)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn clear_thumb_cache() -> Result<CacheStats, String> {
+    tauri::async_runtime::spawn_blocking(ThumbCache::clear_default)
+        .await
+        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn cancel_scan(state: State<'_, AppState>) {
     if let Ok(guard) = state.cancel_flag.lock() {
         if let Some(ref flag) = *guard {
@@ -142,6 +174,9 @@ fn main() {
             set_protocol_registration,
             open_path_in_browser,
             reveal_in_explorer,
+            pack_share_zip,
+            get_cache_stats,
+            clear_thumb_cache,
             start_scan,
             cancel_scan,
         ])

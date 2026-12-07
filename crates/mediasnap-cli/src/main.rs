@@ -293,6 +293,9 @@ fn main() -> Result<()> {
                     td
                 );
             }
+            if let Some(ref zp) = summary.share_zip {
+                println!("  Share:   Auto-packed shareable ZIP at {}", zp);
+            }
         }
     }
 

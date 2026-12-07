@@ -4,6 +4,7 @@
 
 # Portable release output
 /dist/
+/dist-macos/
 
 # Vendored third-party sources (cloned in CI / setup)
 /third_party/

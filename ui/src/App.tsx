@@ -62,6 +62,7 @@ interface ScanProgress {
 interface ScanSummary {
   output_html: string;
   thumbs_dir: string | null;
+  auto_spilled?: boolean;
   total_dirs: number;
   total_files: number;
   total_sequences: number;
@@ -659,6 +660,11 @@ export default function App() {
                   <div style={{ color: 'var(--text-dim)', wordBreak: 'break-all', marginBottom: 8 }}>
                     {fmtBytes(summary.output_bytes)} · 共 {summary.total_files.toLocaleString()} 项（{summary.total_sequences} 序列），数据量 {fmtBytes(summary.total_size)}
                   </div>
+                  {summary.auto_spilled && (
+                    <div style={{ color: '#cfb584', fontSize: 11, marginBottom: 8 }}>
+                      提示：缩略图总量超过浏览器单文件安全阈值，已自动转存至同级 _thumbs 文件夹以防网页崩溃。
+                    </div>
+                  )}
                   <div style={{ display: 'flex', gap: 6 }}>
                     <button
                       className="btn btn-sm"

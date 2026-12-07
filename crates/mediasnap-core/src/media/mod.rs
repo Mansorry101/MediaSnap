@@ -39,7 +39,13 @@ pub struct MediaDecodeReport {
     pub thumbs_generated: usize,
     pub cache_hits: usize,
     pub thumbs_dir: Option<PathBuf>,
+    pub auto_spilled: bool,
 }
+
+/// Safe maximum total raw WebP bytes to embed inside a single HTML file (~120 MB raw ≈ ~160 MB base64).
+/// Beyond this threshold Chromium/Edge tabs risk hitting V8 memory limits (`STATUS_BREAKPOINT`),
+/// so MediaSnap automatically spills thumbnails into a sibling `<name>_thumbs/` folder.
+const MAX_SAFE_EMBEDDED_BYTES: usize = 120 * 1024 * 1024;
 
 pub fn process_media_thumbnails<F>(
     dirs: &mut [DirEntry],
@@ -55,6 +61,7 @@ where
             thumbs_generated: 0,
             cache_hits: 0,
             thumbs_dir: None,
+            auto_spilled: false,
         });
     }
 
@@ -69,23 +76,24 @@ where
         None
     };
 
-    // Prepare external thumbs directory if ExternalFolder mode is active
-    let (thumbs_dir, thumbs_rel_dir_name) = match config.thumb_storage {
-        ThumbStorageMode::Embedded => (None, String::new()),
+    // Compute sibling `<stem>_thumbs/` path upfront (created lazily if ExternalFolder OR auto-spilled)
+    let stem = config
+        .output_html
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("snapshot");
+    let thumbs_rel_dir_name = format!("{}_thumbs", stem);
+    let candidate_thumbs_dir = config
+        .output_html
+        .parent()
+        .unwrap_or_else(|| Path::new("."))
+        .join(&thumbs_rel_dir_name);
+
+    let mut thumbs_dir = match config.thumb_storage {
+        ThumbStorageMode::Embedded => None,
         ThumbStorageMode::ExternalFolder => {
-            let stem = config
-                .output_html
-                .file_stem()
-                .and_then(|s| s.to_str())
-                .unwrap_or("snapshot");
-            let folder_name = format!("{}_thumbs", stem);
-            let dir = config
-                .output_html
-                .parent()
-                .unwrap_or_else(|| Path::new("."))
-                .join(&folder_name);
-            std::fs::create_dir_all(&dir)?;
-            (Some(dir), folder_name)
+            std::fs::create_dir_all(&candidate_thumbs_dir)?;
+            Some(candidate_thumbs_dir.clone())
         }
     };
 
@@ -105,11 +113,15 @@ where
             thumbs_generated: 0,
             cache_hits: 0,
             thumbs_dir,
+            auto_spilled: false,
         });
     }
 
     let done_counter = AtomicUsize::new(0);
     let cache_hit_counter = AtomicUsize::new(0);
+    let embedded_bytes_counter = AtomicUsize::new(0);
+    let spilled_flag = AtomicBool::new(false);
+    let spill_dir_lock = Mutex::new(false);
     let progress_cb = Mutex::new((on_progress, Instant::now()));
     let dirs_ref: &[DirEntry] = dirs;
 
@@ -185,25 +197,51 @@ where
                     }
                 }
 
-                // 3. Emit thumbnail reference (Embedded Data URI or External relative file)
+                // 3. Emit thumbnail reference (Embedded Data URI, or External folder if selected / auto-spilled)
                 let mut preview_data_uri = None;
-                let thumb_ref = webp_bytes_opt.and_then(|bytes| match config.thumb_storage {
-                    ThumbStorageMode::Embedded => {
+                let thumb_ref = webp_bytes_opt.and_then(|bytes| {
+                    let use_external = match config.thumb_storage {
+                        ThumbStorageMode::ExternalFolder => true,
+                        ThumbStorageMode::Embedded => {
+                            let prev_total =
+                                embedded_bytes_counter.fetch_add(bytes.len(), Ordering::Relaxed);
+                            if prev_total + bytes.len() > MAX_SAFE_EMBEDDED_BYTES {
+                                if !spilled_flag.swap(true, Ordering::Relaxed) {
+                                    if let Ok(mut created) = spill_dir_lock.lock() {
+                                        if !*created {
+                                            let _ = std::fs::create_dir_all(&candidate_thumbs_dir);
+                                            *created = true;
+                                        }
+                                    }
+                                }
+                                true
+                            } else {
+                                spilled_flag.load(Ordering::Relaxed)
+                            }
+                        }
+                    };
+
+                    if use_external {
+                        if !candidate_thumbs_dir.exists() {
+                            if let Ok(mut created) = spill_dir_lock.lock() {
+                                if !*created {
+                                    let _ = std::fs::create_dir_all(&candidate_thumbs_dir);
+                                    *created = true;
+                                }
+                            }
+                        }
+                        let file_name = format!("{}.webp", cache_key);
+                        if std::fs::write(candidate_thumbs_dir.join(&file_name), &bytes).is_ok() {
+                            return Some(format!("{}/{}", thumbs_rel_dir_name, file_name));
+                        }
+                        None
+                    } else {
                         let uri = format!(
                             "data:image/webp;base64,{}",
                             base64::engine::general_purpose::STANDARD.encode(&bytes)
                         );
                         preview_data_uri = Some(uri.clone());
                         Some(uri)
-                    }
-                    ThumbStorageMode::ExternalFolder => {
-                        if let Some(ref dir) = thumbs_dir {
-                            let file_name = format!("{}.webp", cache_key);
-                            if std::fs::write(dir.join(&file_name), &bytes).is_ok() {
-                                return Some(format!("{}/{}", thumbs_rel_dir_name, file_name));
-                            }
-                        }
-                        None
                     }
                 });
 
@@ -241,18 +279,42 @@ where
         anyhow::bail!("Scan cancelled by user");
     }
 
+    let auto_spilled = spilled_flag.load(Ordering::Relaxed);
+    if auto_spilled {
+        std::fs::create_dir_all(&candidate_thumbs_dir)?;
+        thumbs_dir = Some(candidate_thumbs_dir.clone());
+    }
+
     let mut thumbs_generated = 0usize;
     let mut cache_hits = 0usize;
 
     for r in results {
         let f = &mut dirs[r.dir_idx].files[r.file_idx];
-        if r.thumb_ref.is_some() {
+        let mut final_thumb = r.thumb_ref;
+
+        // If auto-spill triggered mid-scan, convert any earlier base64 Data URIs into external files too
+        // so the generated HTML stays tiny (< 5 MB) and opens instantaneously!
+        if auto_spilled {
+            if let Some(ref uri) = final_thumb {
+                if let Some(b64) = uri.strip_prefix("data:image/webp;base64,") {
+                    if let Ok(raw) = base64::engine::general_purpose::STANDARD.decode(b64) {
+                        let hash = blake3::hash(&raw).to_hex()[..24].to_string();
+                        let fname = format!("{}.webp", hash);
+                        if std::fs::write(candidate_thumbs_dir.join(&fname), &raw).is_ok() {
+                            final_thumb = Some(format!("{}/{}", thumbs_rel_dir_name, fname));
+                        }
+                    }
+                }
+            }
+        }
+
+        if final_thumb.is_some() {
             thumbs_generated += 1;
         }
         if r.from_cache {
             cache_hits += 1;
         }
-        f.thumb = r.thumb_ref;
+        f.thumb = final_thumb;
         f.thumb_frames = r.thumb_frames;
         if let Some(m) = r.meta {
             // Merge with existing sequence codec info if any (keep sequence codec label when present)
@@ -277,6 +339,7 @@ where
         thumbs_generated,
         cache_hits,
         thumbs_dir,
+        auto_spilled,
     })
 }
 

@@ -286,6 +286,14 @@ fn main() -> Result<()> {
             summary.thumbs_generated,
             summary.cache_hits,
         );
+        if summary.auto_spilled {
+            if let Some(ref td) = summary.thumbs_dir {
+                println!(
+                    "  Notice:  Thumbnails exceeded 120 MB single-HTML safety limit; auto-spilled to {}",
+                    td
+                );
+            }
+        }
     }
 
     Ok(())

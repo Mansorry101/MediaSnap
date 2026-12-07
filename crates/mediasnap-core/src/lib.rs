@@ -52,7 +52,7 @@ where
         elapsed_ms: start.elapsed().as_millis() as u64,
     });
 
-    let output_bytes = html_gen::generate_snapshot_html(&dirs, config)?;
+    let output_bytes = html_gen::generate_snapshot_html(&dirs, config, decode_report.auto_spilled)?;
 
     let total_sequences: usize = dirs
         .iter()
@@ -65,6 +65,7 @@ where
         thumbs_dir: decode_report
             .thumbs_dir
             .map(|p| p.to_string_lossy().to_string()),
+        auto_spilled: decode_report.auto_spilled,
         total_dirs: dirs.len(),
         total_files: dirs.first().map(|d| d.tree_files).unwrap_or(0),
         total_sequences,

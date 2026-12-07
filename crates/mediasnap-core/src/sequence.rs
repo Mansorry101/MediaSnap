@@ -116,8 +116,10 @@ pub fn collapse_folder_entries(files: Vec<FileEntry>, scrub_frames: u8) -> Vec<F
             width = pad
         );
 
+        // Cap stored individual frame metadata to 100 entries to prevent JSON bloat on 10,000+ frame shoots
         let frames: Vec<FrameItem> = group
             .iter()
+            .take(100)
             .map(|f| FrameItem {
                 name: f.entry.name.clone(),
                 size: f.entry.size,
@@ -180,8 +182,10 @@ pub fn collapse_folder_entries(files: Vec<FileEntry>, scrub_frames: u8) -> Vec<F
         let first_abs = first_entry.abs_path.clone();
 
         let display_name = format!("{}_[{:03}-{:03}].{}", prefix, start, end, ext_orig);
+        // Cap stored individual frame metadata to 100 entries to prevent JSON bloat on 10,000+ frame shoots
         let frames: Vec<FrameItem> = group
             .iter()
+            .take(100)
             .map(|f| FrameItem {
                 name: f.entry.name.clone(),
                 size: f.entry.size,

@@ -526,10 +526,18 @@ table.file-table tbody tr:hover { background: var(--hover); }
 
 <div class="toast" id="toast"></div>
 
-<script id="snapshot-data" type="application/json">__SNAPSHOT_JSON__</script>
+<script>
+window.__MS_DATA__ = { dirs: [] };
+window.__MS_INIT__ = function(hdr) { Object.assign(window.__MS_DATA__, hdr); };
+window.__MS_CHUNK__ = function(arr) {
+  var d = window.__MS_DATA__.dirs;
+  for (var i = 0; i < arr.length; i++) d.push(arr[i]);
+};
+</script>
+<!--__SNAPSHOT_DATA_CHUNKS__-->
 <script>
 (function() {
-  const DATA = JSON.parse(document.getElementById('snapshot-data').textContent);
+  const DATA = window.__MS_DATA__;
   const dirs = DATA.dirs || [];
   const rootSize = Math.max(1, DATA.total_size || 1);
 

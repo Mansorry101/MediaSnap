@@ -125,6 +125,8 @@ pub struct ScanProgress {
 pub struct ScanSummary {
     pub output_html: String,
     pub thumbs_dir: Option<String>,
+    #[serde(default)]
+    pub auto_spilled: bool,
     pub total_dirs: usize,
     pub total_files: usize,
     pub total_sequences: usize,

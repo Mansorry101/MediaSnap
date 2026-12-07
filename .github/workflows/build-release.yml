@@ -46,7 +46,20 @@ jobs:
         working-directory: src-tauri
         run: |
           npm install -g @tauri-apps/cli@2
-          tauri build --config tauri.macos.conf.json
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for attempt in 1 2 3 4; do
+            echo "=== Tauri DMG build attempt $attempt/4 ==="
+            if tauri build --config tauri.macos.conf.json; then
+              exit 0
+            fi
+            echo "DMG bundling failed (attempt $attempt), cleaning up mounts and retrying..."
+            for vol in /Volumes/MediaSnap* /Volumes/dmg.*; do
+              [ -d "$vol" ] && hdiutil detach "$vol" -force >/dev/null 2>&1 || true
+            done
+            rm -f ../target/release/bundle/dmg/*.dmg
+            sleep 8
+          done
+          exit 1
       - name: Upload Apple Silicon DMG
         uses: actions/upload-artifact@v4
         with:
@@ -88,7 +101,20 @@ jobs:
         working-directory: src-tauri
         run: |
           npm install -g @tauri-apps/cli@2
-          tauri build --config tauri.macos.conf.json
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for attempt in 1 2 3 4; do
+            echo "=== Tauri DMG build attempt $attempt/4 ==="
+            if tauri build --config tauri.macos.conf.json; then
+              exit 0
+            fi
+            echo "DMG bundling failed (attempt $attempt), cleaning up mounts and retrying..."
+            for vol in /Volumes/MediaSnap* /Volumes/dmg.*; do
+              [ -d "$vol" ] && hdiutil detach "$vol" -force >/dev/null 2>&1 || true
+            done
+            rm -f ../target/release/bundle/dmg/*.dmg
+            sleep 8
+          done
+          exit 1
       - name: Upload Intel DMG
         uses: actions/upload-artifact@v4
         with:

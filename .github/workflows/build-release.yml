@@ -2,6 +2,11 @@ name: Build Release (macOS DMG & Windows Portable)
 
 on:
   workflow_dispatch:
+    inputs:
+      arch_filter:
+        description: 'Architectures to build (all, arm64, amd64)'
+        required: false
+        default: 'all'
   push:
     tags:
       - 'v*'
@@ -12,12 +17,13 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - runner: macos-14
+          - runner: macos-15
             arch: arm64
             label: macos-apple-silicon
           - runner: macos-15-intel
             arch: amd64
             label: macos-intel
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.arch_filter == 'all' || inputs.arch_filter == matrix.arch }}
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository

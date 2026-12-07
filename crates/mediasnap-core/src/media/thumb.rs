@@ -225,6 +225,7 @@ impl ThumbCache {
         scrub_frames: u8,
     ) -> String {
         let mut hasher = blake3::Hasher::new();
+        hasher.update(b"v2_proraw_lin16");
         hasher.update(abs_path.to_string_lossy().as_bytes());
         hasher.update(&size.to_le_bytes());
         hasher.update(&mtime.to_le_bytes());

@@ -161,6 +161,8 @@ pub fn encode_webp(img: &DynamicImage, quality: f32) -> Result<Vec<u8>> {
 pub struct CachedThumbEntry {
     pub thumb_frames: u8,
     pub meta: Option<MediaMeta>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vhash: Option<Vec<String>>,
 }
 
 pub struct ThumbCache {

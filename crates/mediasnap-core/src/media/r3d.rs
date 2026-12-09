@@ -1,10 +1,10 @@
-use crate::config::{create_no_window_command, VideoPreviewMode};
+use crate::config::{create_no_window_command, R3dDecodeQuality, VideoPreviewMode};
 use crate::media::thumb::{resize_for_thumb, stitch_scrub_strip};
 use crate::media::video::decode_video_thumbnail;
 use crate::media::win_shell::extract_shell_thumbnail;
 use crate::model::MediaMeta;
 use anyhow::Result;
-use image::DynamicImage;
+use image::{DynamicImage, RgbImage};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -181,11 +181,109 @@ fn decode_via_redline(
     }
 }
 
-/// 4-tier R3D decoding pipeline:
-/// 1) Official REDline CLI (real IPP2 + RMD color)
-/// 2) Companion proxy `.mov`/`.mp4` in the same `.RDC` folder
-/// 3) Windows Shell Thumbnail (`IShellItemImageFactory`)
-/// 4) Pure Rust binary header metadata fallback (never fails)
+/// Tier 1: Direct in-process decode via official RED R3D SDK v9.2 (IPP2 Rec.709 + RMD + multi-frame + Nikon N-RAW).
+fn decode_via_r3d_sdk(
+    path: &Path,
+    thumb_width: u32,
+    preview_mode: VideoPreviewMode,
+    scrub_frames: u8,
+    r3d_quality: R3dDecodeQuality,
+) -> Option<(Option<DynamicImage>, u8, MediaMeta)> {
+    let want_frames = match preview_mode {
+        VideoPreviewMode::SingleFrame => 1,
+        VideoPreviewMode::HoverScrub => scrub_frames.clamp(2, 6),
+    };
+
+    let clip = mediasnap_r3d::decode_r3d_clip(path, r3d_quality.to_sdk(), want_frames, &[]).ok()?;
+
+    let is_nev = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("nev"))
+        .unwrap_or(false);
+
+    let codec = match clip.redcode {
+        Some(ref rc) if !rc.is_empty() => Some(if is_nev {
+            format!("Nikon N-RAW ({})", rc)
+        } else {
+            format!("REDCODE RAW ({})", rc)
+        }),
+        _ => Some(if is_nev {
+            "Nikon N-RAW".to_string()
+        } else {
+            "REDCODE RAW".to_string()
+        }),
+    };
+
+    let fps_str = if clip.fps > 0.1 {
+        Some(if (clip.fps - clip.fps.round()).abs() < 0.01 {
+            format!("{:.0}", clip.fps.round())
+        } else {
+            format!("{:.2}", clip.fps)
+        })
+    } else {
+        None
+    };
+
+    let mut exif_parts = Vec::new();
+    if clip.iso > 0 {
+        exif_parts.push(format!("ISO {}", clip.iso));
+    }
+    if clip.kelvin > 0 {
+        exif_parts.push(format!("{}K", clip.kelvin));
+    }
+    if let Some(ref lens) = clip.lens {
+        exif_parts.push(lens.clone());
+    }
+    if clip.has_rmd {
+        exif_parts.push("RMD".to_string());
+    }
+
+    let cam = match (clip.camera, clip.sensor) {
+        (Some(c), Some(s)) if !c.eq_ignore_ascii_case(&s) && !c.contains(&s) => {
+            Some(format!("{} ({})", c, s))
+        }
+        (Some(c), _) => Some(c),
+        (None, Some(s)) => Some(s),
+        (None, None) => None,
+    };
+
+    let meta = MediaMeta {
+        w: if clip.orig_width > 0 { Some(clip.orig_width) } else { None },
+        h: if clip.orig_height > 0 { Some(clip.orig_height) } else { None },
+        dur: if clip.duration_sec > 0.0 { Some(clip.duration_sec) } else { None },
+        fps: fps_str,
+        codec,
+        cam,
+        exif: if exif_parts.is_empty() { None } else { Some(exif_parts.join(" · ")) },
+        note: None,
+    };
+
+    let mut images = Vec::with_capacity(clip.frames.len());
+    for fr in clip.frames {
+        if let Some(rgb) = RgbImage::from_raw(fr.width, fr.height, fr.rgb) {
+            images.push(DynamicImage::ImageRgb8(rgb));
+        }
+    }
+
+    if images.is_empty() {
+        return Some((None, 1, meta));
+    }
+    if images.len() == 1 {
+        Some((Some(resize_for_thumb(&images[0], thumb_width)), 1, meta))
+    } else if let Some((stitched, n)) = stitch_scrub_strip(&images, thumb_width) {
+        Some((Some(stitched), n, meta))
+    } else {
+        Some((Some(resize_for_thumb(&images[0], thumb_width)), 1, meta))
+    }
+}
+
+/// 5-tier R3D / Nikon N-RAW decoding pipeline:
+/// 1) Official RED R3D SDK v9.2 in-process (IPP2 + RMD + 3-tier 1/16|1/8|1/4 + even multi-frame)
+/// 2) Official REDline CLI fallback
+/// 3) Companion proxy `.mov`/`.mp4` in the same `.RDC` folder
+/// 4) OS Shell / Quick Look thumbnail
+/// 5) Pure Rust binary header metadata fallback (never fails)
 pub fn decode_r3d_thumbnail(
     path: &Path,
     redline: Option<&Path>,
@@ -194,10 +292,20 @@ pub fn decode_r3d_thumbnail(
     thumb_width: u32,
     preview_mode: VideoPreviewMode,
     scrub_frames: u8,
+    r3d_quality: R3dDecodeQuality,
 ) -> Result<(Option<DynamicImage>, u8, MediaMeta)> {
+    // Tier 1: Native RED R3D SDK v9.2
+    if let Some((img_opt, n, sdk_meta)) =
+        decode_via_r3d_sdk(path, thumb_width, preview_mode, scrub_frames, r3d_quality)
+    {
+        if img_opt.is_some() {
+            return Ok((img_opt, n, sdk_meta));
+        }
+    }
+
     let mut meta = parse_r3d_header(path);
 
-    // Tier 1: Official REDline CLI
+    // Tier 2: Official REDline CLI
     if let Some(rl) = redline {
         if let Some((img, n)) =
             decode_via_redline(path, rl, thumb_width, preview_mode, scrub_frames)
@@ -206,7 +314,7 @@ pub fn decode_r3d_thumbnail(
         }
     }
 
-    // Tier 2: Companion proxy .mov/.mp4 inside .RDC folder
+    // Tier 3: Companion proxy .mov/.mp4 inside .RDC folder
     if let Some(proxy) = find_companion_proxy(path) {
         if let Ok((Some(img), n, proxy_meta)) =
             decode_video_thumbnail(&proxy, ffmpeg, ffprobe, thumb_width, preview_mode, scrub_frames)
@@ -225,14 +333,14 @@ pub fn decode_r3d_thumbnail(
         }
     }
 
-    // Tier 3: Windows Shell Thumbnail
+    // Tier 4: OS Shell / Quick Look Thumbnail
     if let Some(shell_img) = extract_shell_thumbnail(path, thumb_width.max(320)) {
         return Ok((Some(resize_for_thumb(&shell_img, thumb_width)), 1, meta));
     }
 
-    // Tier 4: Pure Rust metadata-only card
+    // Tier 5: Pure Rust metadata-only card
     if meta.note.is_none() {
-        meta.note = Some("Install REDCINE-X (REDline) for direct R3D frame preview".to_string());
+        meta.note = Some("Install R3D SDK runtime or REDCINE-X for direct R3D frame preview".to_string());
     }
     Ok((None, 1, meta))
 }

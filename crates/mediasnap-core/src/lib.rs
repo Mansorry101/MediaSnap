@@ -1,9 +1,11 @@
 pub mod config;
 pub mod html_gen;
+pub mod installer;
 pub mod media;
 pub mod model;
 pub mod scanner;
 pub mod sequence;
+pub mod similarity;
 
 use anyhow::{Context, Result};
 use config::{ScanConfig, ScanPhase, ScanProgress, ScanSummary};
@@ -96,6 +98,18 @@ where
 
     if cancel.load(Ordering::Relaxed) {
         anyhow::bail!("Scan cancelled by user");
+    }
+
+    if config.similarity_mode != config::SimilarityMode::Off {
+        similarity::populate_binary_duplicate_hashes(
+            &mut dirs,
+            config.similarity_mode,
+            &cancel,
+            |p| on_progress(p),
+        );
+        if cancel.load(Ordering::Relaxed) {
+            anyhow::bail!("Scan cancelled by user");
+        }
     }
 
     on_progress(ScanProgress {

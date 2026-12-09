@@ -24,8 +24,8 @@ impl MediaKind {
             "jpg" | "jpeg" | "png" | "webp" | "tif" | "tiff" | "bmp" | "gif" | "heic" | "heif"
             | "avif" | "jxl" | "psd" | "exr" | "dpx" => Self::Photo,
 
-            // Pro cinema / RAW video formats
-            "r3d" | "braw" | "crm" | "ari" | "arx" | "mxf" | "mxf_op1a" => Self::ProVideo,
+            // Pro cinema / RAW video formats (R3D & Nikon N-RAW .NEV natively supported by R3D SDK v9.2)
+            "r3d" | "nev" | "braw" | "crm" | "ari" | "arx" | "mxf" | "mxf_op1a" => Self::ProVideo,
 
             // General & pro container video formats (MOV can contain ProRes / ProRes RAW)
             "mov" | "mp4" | "m4v" | "mkv" | "avi" | "mts" | "m2ts" | "ts" | "webm" | "wmv"
@@ -106,6 +106,14 @@ pub struct FileEntry {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub seq: Option<SequenceInfo>,
 
+    /// Layer-1 exact binary duplicate hash (populated only for files colliding with >=1 other file)
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub fhash: Option<String>,
+
+    /// Layer-2 visual perceptual hashes (64-bit DCT pHash hex per frame; 1 for photo, 1..6 for video/seq)
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub vhash: Vec<String>,
+
     /// Internal source path(s) used only during decoding, never serialized into HTML
     #[serde(skip)]
     pub abs_path: std::path::PathBuf,
@@ -113,6 +121,10 @@ pub struct FileEntry {
     /// Representative sample frame paths for image sequences (first / mid / last)
     #[serde(skip)]
     pub sample_paths: Vec<std::path::PathBuf>,
+
+    /// Internal flag: skip thumbnail decoding for non-sampled interior frames of huge (>= threshold) image sequences
+    #[serde(skip)]
+    pub skip_thumb: bool,
 }
 
 fn default_one() -> u8 {
@@ -160,6 +172,8 @@ pub struct SnapshotPayload {
     pub link_files: bool,
     pub link_root: String,
     pub thumb_storage: String,
+    #[serde(default)]
+    pub similarity_mode: String,
     pub total_dirs: usize,
     pub total_files: usize,
     pub total_size: u64,

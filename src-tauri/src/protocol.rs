@@ -81,6 +81,7 @@ pub fn is_registered() -> bool {
     }
 }
 
+#[allow(unused_variables)]
 pub fn set_registered(enable: bool) -> Result<()> {
     #[cfg(windows)]
     {

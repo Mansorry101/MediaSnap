@@ -3,6 +3,7 @@
 mod protocol;
 
 use mediasnap_core::config::{detect_decoders, CacheStats, DecoderStatus, ScanConfig, ScanSummary};
+use mediasnap_core::installer::{install_ffmpeg, official_decoder_url, DecoderInstallResult};
 use mediasnap_core::media::thumb::ThumbCache;
 use mediasnap_core::{create_share_zip, run_snapshot};
 use std::path::PathBuf;
@@ -55,6 +56,30 @@ fn check_decoders(
     let ff = ffmpeg_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
     let rl = redline_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
     detect_decoders(ff.as_deref(), None, rl.as_deref())
+}
+
+#[tauri::command]
+async fn install_decoder(
+    app: AppHandle,
+    decoder: String,
+) -> Result<DecoderInstallResult, String> {
+    let app_clone = app.clone();
+    tauri::async_runtime::spawn_blocking(move || match decoder.as_str() {
+        "ffmpeg" => install_ffmpeg(|p| {
+            let _ = app_clone.emit("decoder-install-progress", &p);
+        })
+        .map_err(|e| e.to_string()),
+        other => Err(format!("不支持自动下载的解码器类型: {}", other)),
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn open_decoder_download(decoder: String) -> Result<(), String> {
+    let url = official_decoder_url(&decoder)
+        .ok_or_else(|| format!("未找到 {} 的官方下载地址", decoder))?;
+    protocol::open_in_default_app(url).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -170,6 +195,8 @@ fn main() {
             load_settings,
             save_settings,
             check_decoders,
+            install_decoder,
+            open_decoder_download,
             is_protocol_registered,
             set_protocol_registration,
             open_path_in_browser,

@@ -32,6 +32,81 @@ impl Default for VideoPreviewMode {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SimilarityMode {
+    /// Disabled by default (zero extra hash/fingerprint overhead)
+    Off,
+    /// Fast content fingerprint: same-size head/mid/tail 64KB BLAKE3 + visual pHash
+    Fast,
+    /// Strict content fingerprint: full-file BLAKE3 verification on same-size collisions + visual pHash
+    Strict,
+}
+
+impl Default for SimilarityMode {
+    fn default() -> Self {
+        Self::Off
+    }
+}
+
+impl SimilarityMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Fast => "fast",
+            Self::Strict => "strict",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum R3dDecodeQuality {
+    /// 1/16 resolution (fastest)
+    Fast,
+    /// 1/8 resolution (balanced default)
+    Balanced,
+    /// 1/4 resolution (highest thumbnail detail)
+    High,
+}
+
+impl Default for R3dDecodeQuality {
+    fn default() -> Self {
+        Self::Balanced
+    }
+}
+
+impl R3dDecodeQuality {
+    pub fn to_sdk(self) -> mediasnap_r3d::R3dQuality {
+        match self {
+            Self::Fast => mediasnap_r3d::R3dQuality::Fast,
+            Self::Balanced => mediasnap_r3d::R3dQuality::Balanced,
+            Self::High => mediasnap_r3d::R3dQuality::High,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DiskScheduleMode {
+    /// Auto-detect mechanical HDD vs SSD for the scan root drive
+    Auto,
+    /// Spinning mechanical HDD (2-3 sequential workers to avoid actuator thrashing)
+    Hdd,
+    /// NVMe / SATA SSD (high concurrency 8-12 workers)
+    Ssd,
+}
+
+impl Default for DiskScheduleMode {
+    fn default() -> Self {
+        Self::Auto
+    }
+}
+
+fn default_seq_sample_threshold() -> usize {
+    200
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ScanConfig {
     pub root_path: PathBuf,
@@ -52,6 +127,17 @@ pub struct ScanConfig {
     pub scrub_frames: u8,
     pub collapse_sequences: bool,
     pub enable_thumb_cache: bool,
+    #[serde(default)]
+    pub similarity_mode: SimilarityMode,
+    #[serde(default)]
+    pub r3d_quality: R3dDecodeQuality,
+    #[serde(default)]
+    pub disk_schedule: DiskScheduleMode,
+    /// Number of consecutive numbered image files (DNG/TIFF/EXR/DPX) in one directory
+    /// above which MediaSnap samples representative thumbnails instead of decoding every single frame.
+    /// Set to 0 to always decode every frame individually. Default: 200.
+    #[serde(default = "default_seq_sample_threshold")]
+    pub seq_sample_threshold: usize,
     pub max_workers: Option<usize>,
 
     // Optional external tool overrides
@@ -79,6 +165,10 @@ impl Default for ScanConfig {
             scrub_frames: 4,
             collapse_sequences: true,
             enable_thumb_cache: true,
+            similarity_mode: SimilarityMode::Off,
+            r3d_quality: R3dDecodeQuality::Balanced,
+            disk_schedule: DiskScheduleMode::Auto,
+            seq_sample_threshold: default_seq_sample_threshold(),
             max_workers: None,
             ffmpeg_path: None,
             ffprobe_path: None,
@@ -94,6 +184,8 @@ pub struct DecoderStatus {
     pub ffmpeg_version: Option<String>,
     pub prores_raw_supported: bool,
     pub ffprobe_path: Option<String>,
+    pub r3d_sdk_version: Option<String>,
+    pub r3d_sdk_lib_dir: Option<String>,
     pub redline_path: Option<String>,
     pub windows_shell_available: bool,
 }
@@ -103,6 +195,7 @@ pub struct DecoderStatus {
 pub enum ScanPhase {
     Scanning,
     Decoding,
+    Analyzing,
     Generating,
     Done,
     Cancelled,
@@ -146,6 +239,161 @@ pub struct CacheStats {
     pub total_bytes: u64,
 }
 
+/// Detect whether `root` resides on a spinning mechanical HDD (`Some(true)` = HDD, `Some(false)` = SSD/NVMe, `None` = unknown).
+pub fn detect_drive_is_hdd(root: &Path) -> Option<bool> {
+    #[cfg(windows)]
+    {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        // Extract drive letter `X:` from canonicalized or raw path
+        let canon = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+        let raw = canon.to_string_lossy();
+        let clean = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+        let bytes = clean.as_bytes();
+        if bytes.len() < 2 || bytes[1] != b':' || !bytes[0].is_ascii_alphabetic() {
+            return None;
+        }
+        let drive = (bytes[0] as char).to_ascii_uppercase();
+        let vol_path = format!(r"\\.\{}:", drive);
+        let wide: Vec<u16> = OsStr::new(&vol_path)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
+
+        #[repr(C)]
+        struct StoragePropertyQuery {
+            property_id: u32,
+            query_type: u32,
+            additional_parameters: [u8; 1],
+        }
+        #[repr(C)]
+        struct DeviceSeekPenaltyDescriptor {
+            version: u32,
+            size: u32,
+            incurs_seek_penalty: u8,
+        }
+
+        const FILE_SHARE_READ: u32 = 0x0000_0001;
+        const FILE_SHARE_WRITE: u32 = 0x0000_0002;
+        const OPEN_EXISTING: u32 = 3;
+        const IOCTL_STORAGE_QUERY_PROPERTY: u32 = 0x002D_1400;
+        const STORAGE_DEVICE_SEEK_PENALTY_PROPERTY: u32 = 7;
+        const PROPERTY_STANDARD_QUERY: u32 = 0;
+
+        extern "system" {
+            fn CreateFileW(
+                lp_file_name: *const u16,
+                dw_desired_access: u32,
+                dw_share_mode: u32,
+                lp_security_attributes: *mut std::ffi::c_void,
+                dw_creation_disposition: u32,
+                dw_flags_and_attributes: u32,
+                h_template_file: *mut std::ffi::c_void,
+            ) -> isize;
+            fn DeviceIoControl(
+                h_device: isize,
+                dw_io_control_code: u32,
+                lp_in_buffer: *const std::ffi::c_void,
+                n_in_buffer_size: u32,
+                lp_out_buffer: *mut std::ffi::c_void,
+                n_out_buffer_size: u32,
+                lp_bytes_returned: *mut u32,
+                lp_overlapped: *mut std::ffi::c_void,
+            ) -> i32;
+            fn CloseHandle(h_object: isize) -> i32;
+        }
+
+        unsafe {
+            let handle = CreateFileW(
+                wide.as_ptr(),
+                0, // metadata-only access, requires no admin rights
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                std::ptr::null_mut(),
+                OPEN_EXISTING,
+                0,
+                std::ptr::null_mut(),
+            );
+            if handle == -1 || handle == 0 {
+                return None;
+            }
+            let query = StoragePropertyQuery {
+                property_id: STORAGE_DEVICE_SEEK_PENALTY_PROPERTY,
+                query_type: PROPERTY_STANDARD_QUERY,
+                additional_parameters: [0],
+            };
+            let mut desc = DeviceSeekPenaltyDescriptor {
+                version: 0,
+                size: 0,
+                incurs_seek_penalty: 0,
+            };
+            let mut returned: u32 = 0;
+            let ok = DeviceIoControl(
+                handle,
+                IOCTL_STORAGE_QUERY_PROPERTY,
+                (&query as *const StoragePropertyQuery).cast(),
+                std::mem::size_of::<StoragePropertyQuery>() as u32,
+                (&mut desc as *mut DeviceSeekPenaltyDescriptor).cast(),
+                std::mem::size_of::<DeviceSeekPenaltyDescriptor>() as u32,
+                &mut returned,
+                std::ptr::null_mut(),
+            );
+            CloseHandle(handle);
+            if ok != 0 && returned >= std::mem::size_of::<DeviceSeekPenaltyDescriptor>() as u32 {
+                return Some(desc.incurs_seek_penalty != 0);
+            }
+        }
+        None
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("/usr/sbin/diskutil")
+            .arg("info")
+            .arg(root)
+            .output()
+            .ok()?;
+        if !out.status.success() {
+            return None;
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        for line in text.lines() {
+            if line.contains("Solid State:") {
+                if line.contains("Yes") {
+                    return Some(false);
+                } else if line.contains("No") {
+                    return Some(true);
+                }
+            }
+        }
+        None
+    }
+
+    #[cfg(all(not(windows), not(target_os = "macos")))]
+    {
+        let _ = root;
+        None
+    }
+}
+
+pub fn managed_bin_dir() -> PathBuf {
+    #[cfg(windows)]
+    {
+        let base = std::env::var_os("LOCALAPPDATA")
+            .map(PathBuf::from)
+            .unwrap_or_else(std::env::temp_dir);
+        base.join("MediaSnap").join("bin")
+    }
+    #[cfg(not(windows))]
+    {
+        let base = std::env::var_os("HOME")
+            .map(|h| PathBuf::from(h).join(".local").join("share"))
+            .unwrap_or_else(std::env::temp_dir);
+        base.join("MediaSnap").join("bin")
+    }
+}
+
+#[allow(unused_mut)]
 pub fn create_no_window_command(program: &Path) -> Command {
     let mut cmd = Command::new(program);
     #[cfg(windows)]
@@ -185,6 +433,15 @@ pub fn find_executable(override_path: Option<&Path>, names: &[&str], extra_paths
                     }
                 }
             }
+        }
+    }
+
+    // 1.5 Check MediaSnap managed user-downloaded decoder directory
+    let managed = managed_bin_dir();
+    for name in names {
+        let candidate = managed.join(name);
+        if candidate.is_file() {
+            return Some(candidate);
         }
     }
 
@@ -248,7 +505,7 @@ pub fn resolve_ffprobe(override_path: Option<&Path>, ffmpeg: Option<&Path>) -> O
 }
 
 pub fn resolve_redline(override_path: Option<&Path>) -> Option<PathBuf> {
-    let extras = vec![
+    let mut extras = vec![
         PathBuf::from(r"C:\Program Files\REDCINE-X PRO 64-bit\REDline.exe"),
         PathBuf::from(r"C:\Program Files\RED\REDCINE-X PRO\REDline.exe"),
         PathBuf::from(r"C:\Program Files\REDCINE-X PRO\REDline.exe"),
@@ -256,6 +513,27 @@ pub fn resolve_redline(override_path: Option<&Path>) -> Option<PathBuf> {
         PathBuf::from("/usr/local/bin/REDline"),
         PathBuf::from("/opt/homebrew/bin/REDline"),
     ];
+    // Dynamically scan Program Files / Applications for any versioned REDCINE-X PRO install directory
+    #[cfg(windows)]
+    if let Ok(entries) = std::fs::read_dir(r"C:\Program Files") {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.contains("redcine") || name == "red" {
+                extras.push(e.path().join("REDline.exe"));
+                extras.push(e.path().join("REDCINE-X PRO").join("REDline.exe"));
+            }
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(entries) = std::fs::read_dir("/Applications") {
+        for e in entries.flatten() {
+            let name = e.file_name().to_string_lossy().to_ascii_lowercase();
+            if name.contains("redcine") {
+                extras.push(e.path().join("Contents/MacOS/REDline"));
+                extras.push(e.path().join("REDCINE-X PRO.app/Contents/MacOS/REDline"));
+            }
+        }
+    }
     find_executable(override_path, &["REDline.exe", "REDline"], &extras)
 }
 
@@ -287,12 +565,20 @@ pub fn detect_decoders(
         }
     }
 
+    let r3d_sdk = mediasnap_r3d::sdk_status(&[]);
+
     DecoderStatus {
         libraw_version: mediasnap_libraw::version().to_string(),
         ffmpeg_path: ffmpeg.map(|p| p.to_string_lossy().to_string()),
         ffmpeg_version,
         prores_raw_supported,
         ffprobe_path: ffprobe.map(|p| p.to_string_lossy().to_string()),
+        r3d_sdk_version: if r3d_sdk.initialized {
+            r3d_sdk.version
+        } else {
+            None
+        },
+        r3d_sdk_lib_dir: r3d_sdk.lib_dir,
         redline_path: redline.map(|p| p.to_string_lossy().to_string()),
         windows_shell_available: cfg!(windows),
     }

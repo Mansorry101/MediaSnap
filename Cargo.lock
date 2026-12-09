@@ -2326,6 +2326,7 @@ dependencies = [
  "image",
  "jwalk",
  "mediasnap-libraw",
+ "mediasnap-r3d",
  "once_cell",
  "rayon",
  "regex",
@@ -2338,6 +2339,13 @@ dependencies = [
 
 [[package]]
 name = "mediasnap-libraw"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "mediasnap-r3d"
 version = "0.1.0"
 dependencies = [
  "cc",

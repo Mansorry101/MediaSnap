@@ -15,6 +15,7 @@ import {
   Archive,
   Trash2,
   AlertTriangle,
+  Download,
 } from 'lucide-react';
 
 interface ScanConfig {
@@ -34,10 +35,31 @@ interface ScanConfig {
   scrub_frames: number;
   collapse_sequences: boolean;
   enable_thumb_cache: boolean;
+  similarity_mode: 'off' | 'fast' | 'strict';
+  r3d_quality: 'fast' | 'balanced' | 'high';
+  disk_schedule: 'auto' | 'hdd' | 'ssd';
+  seq_sample_threshold: number;
   max_workers: number | null;
   ffmpeg_path: string | null;
   ffprobe_path: string | null;
   redline_path: string | null;
+}
+
+interface DecoderInstallProgress {
+  decoder: string;
+  stage: string;
+  percent: number;
+  downloaded_bytes: number;
+  total_bytes: number;
+  message: string;
+}
+
+interface DecoderInstallResult {
+  decoder: string;
+  installed_path: string;
+  version: string | null;
+  prores_raw_supported: boolean;
+  message: string;
 }
 
 interface DecoderStatus {
@@ -46,12 +68,14 @@ interface DecoderStatus {
   ffmpeg_version: string | null;
   prores_raw_supported: boolean;
   ffprobe_path: string | null;
+  r3d_sdk_version: string | null;
+  r3d_sdk_lib_dir: string | null;
   redline_path: string | null;
   windows_shell_available: boolean;
 }
 
 interface ScanProgress {
-  phase: 'scanning' | 'decoding' | 'generating' | 'done' | 'cancelled';
+  phase: 'scanning' | 'decoding' | 'analyzing' | 'generating' | 'done' | 'cancelled';
   dirs_scanned: number;
   files_scanned: number;
   media_total: number;
@@ -100,6 +124,10 @@ const DEFAULT_CONFIG: ScanConfig = {
   scrub_frames: 4,
   collapse_sequences: true,
   enable_thumb_cache: true,
+  similarity_mode: 'off',
+  r3d_quality: 'balanced',
+  disk_schedule: 'auto',
+  seq_sample_threshold: 200,
   max_workers: null,
   ffmpeg_path: null,
   ffprobe_path: null,
@@ -116,6 +144,17 @@ function fmtBytes(b: number): string {
     i++;
   }
   return `${v.toFixed(i <= 1 ? 1 : 2)} ${u[i]}`;
+}
+
+function fmtEta(sec: number): string {
+  if (!Number.isFinite(sec) || sec <= 0) return '';
+  const s = Math.round(sec);
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  if (m < 60) return `${m}m ${r}s`;
+  const h = Math.floor(m / 60);
+  return `${h}h ${m % 60}m`;
 }
 
 export default function App() {
@@ -135,6 +174,9 @@ export default function App() {
   const [clearingCache, setClearingCache] = useState(false);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const [spillModal, setSpillModal] = useState<{ html: string; zip: string | null } | null>(null);
+  const [installingDecoder, setInstallingDecoder] = useState<string | null>(null);
+  const [installProgress, setInstallProgress] = useState<DecoderInstallProgress | null>(null);
+  const [decoderNotice, setDecoderNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const loadedRef = useRef(false);
 
   const refreshCacheStats = async () => {
@@ -186,6 +228,10 @@ export default function App() {
       }
     });
 
+    const unlistenInstall = listen<DecoderInstallProgress>('decoder-install-progress', (ev) => {
+      setInstallProgress(ev.payload);
+    });
+
     const unlistenDrop = listen<{ paths: string[] }>('tauri://drag-drop', (ev) => {
       setDragOver(false);
       if (ev.payload?.paths?.length) {
@@ -216,6 +262,7 @@ export default function App() {
       window.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('keydown', onKeyDown);
       unlistenProgress.then((f) => f());
+      unlistenInstall.then((f) => f());
       unlistenDrop.then((f) => f());
       unlistenEnter.then((f) => f());
       unlistenLeave.then((f) => f());
@@ -270,12 +317,45 @@ export default function App() {
 
   const pickFfmpeg = async () => {
     const selected = await open({
-      title: '选择 ffmpeg.exe',
+      title: '选择 ffmpeg 可执行文件',
       filters: [{ name: 'FFmpeg', extensions: ['exe'] }],
     });
     if (typeof selected === 'string') {
       setCfg((prev) => ({ ...prev, ffmpeg_path: selected }));
       refreshDecoders(selected, cfg.redline_path);
+    }
+  };
+
+  const handleAutoInstallFfmpeg = async () => {
+    if (installingDecoder) return;
+    setInstallingDecoder('ffmpeg');
+    setDecoderNotice(null);
+    setInstallProgress({
+      decoder: 'ffmpeg',
+      stage: 'resolving',
+      percent: 3,
+      downloaded_bytes: 0,
+      total_bytes: 0,
+      message: '准备下载官方静态 FFmpeg...',
+    });
+    try {
+      const res = await invoke<DecoderInstallResult>('install_decoder', { decoder: 'ffmpeg' });
+      setCfg((prev) => ({ ...prev, ffmpeg_path: res.installed_path }));
+      await refreshDecoders(res.installed_path, cfg.redline_path);
+      setDecoderNotice({ ok: true, text: res.message });
+    } catch (e) {
+      setDecoderNotice({ ok: false, text: '自动下载配置 FFmpeg 失败：' + String(e) });
+    } finally {
+      setInstallingDecoder(null);
+    }
+  };
+
+  const handleOpenDecoderDownload = async (decoder: string, tip: string) => {
+    try {
+      await invoke('open_decoder_download', { decoder });
+      setDecoderNotice({ ok: true, text: tip });
+    } catch (e) {
+      setDecoderNotice({ ok: false, text: String(e) });
     }
   };
 
@@ -369,20 +449,23 @@ export default function App() {
 
   const pct =
     progress && progress.phase === 'decoding' && progress.media_total > 0
-      ? Math.round((progress.media_done / progress.media_total) * 100)
-      : progress?.phase === 'generating'
-        ? 96
-        : progress?.phase === 'done'
-          ? 100
-          : running
-            ? 12
-            : 0;
+      ? Math.round((progress.media_done / progress.media_total) * 88)
+      : progress && progress.phase === 'analyzing' && progress.media_total > 0
+        ? 88 + Math.round((progress.media_done / progress.media_total) * 8)
+        : progress?.phase === 'generating'
+          ? 97
+          : progress?.phase === 'done'
+            ? 100
+            : running
+              ? 10
+              : 0;
 
   const phaseText = (p: ScanProgress | null) => {
     if (!p) return running ? '准备中' : '就绪';
     switch (p.phase) {
       case 'scanning': return '扫描目录';
       case 'decoding': return `解码媒体 (${pct}%)`;
+      case 'analyzing': return `内容查重 (${pct}%)`;
       case 'generating': return '写入 HTML';
       case 'done': return '已完成';
       case 'cancelled': return '已取消';
@@ -628,6 +711,45 @@ export default function App() {
                     </div>
                   </div>
                 </div>
+
+                <div className="form-row">
+                  <label className="form-label">R3D 档位</label>
+                  <div className="control-inline">
+                    <div className="seg">
+                      <button
+                        type="button"
+                        disabled={!cfg.enable_thumbnails}
+                        className={`seg-btn ${cfg.r3d_quality === 'fast' ? 'active' : ''}`}
+                        onClick={() => setCfg({ ...cfg, r3d_quality: 'fast' })}
+                      >
+                        极速 (1/16)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!cfg.enable_thumbnails}
+                        className={`seg-btn ${cfg.r3d_quality === 'balanced' ? 'active' : ''}`}
+                        onClick={() => setCfg({ ...cfg, r3d_quality: 'balanced' })}
+                      >
+                        均衡 (1/8)
+                      </button>
+                      <button
+                        type="button"
+                        disabled={!cfg.enable_thumbnails}
+                        className={`seg-btn ${cfg.r3d_quality === 'high' ? 'active' : ''}`}
+                        onClick={() => setCfg({ ...cfg, r3d_quality: 'high' })}
+                      >
+                        高清 (1/4)
+                      </button>
+                    </div>
+                    <span className="hint">
+                      {cfg.r3d_quality === 'fast'
+                        ? '最快速度，适合 8K 大盘快速扫图'
+                        : cfg.r3d_quality === 'high'
+                          ? '最高细节，适合 480–640px 大缩略图'
+                          : '默认推荐，兼顾清晰度与解码速度'}
+                    </span>
+                  </div>
+                </div>
               </div>
             </section>
 
@@ -637,7 +759,7 @@ export default function App() {
               </div>
               <div className="form-rows">
                 <div className="form-row">
-                  <label className="form-label">序列与缓存</label>
+                  <label className="form-label">分片与缓存</label>
                   <div className="control-inline">
                     <label className="chk">
                       <input
@@ -645,7 +767,7 @@ export default function App() {
                         checked={cfg.collapse_sequences}
                         onChange={(e) => setCfg({ ...cfg, collapse_sequences: e.target.checked })}
                       />
-                      折叠 DNG / EXR / DPX 序列与 R3D 分段
+                      归并 R3D 多段分片
                     </label>
                     <label className="chk">
                       <input
@@ -655,6 +777,34 @@ export default function App() {
                       />
                       启用增量缩略图缓存
                     </label>
+                    <span className="hint">DNG/TIFF 序列折叠可在生成的 HTML 内实时开关</span>
+                  </div>
+                </div>
+
+                <div className="form-row">
+                  <label className="form-label">相似检测</label>
+                  <div className="control-inline">
+                    <select
+                      className="select"
+                      value={cfg.similarity_mode}
+                      onChange={(e) =>
+                        setCfg({
+                          ...cfg,
+                          similarity_mode: e.target.value as 'off' | 'fast' | 'strict',
+                        })
+                      }
+                    >
+                      <option value="off">关闭（默认）</option>
+                      <option value="fast">快速内容查重与视觉相似（推荐）</option>
+                      <option value="strict">严格全量校验 + 视觉相似</option>
+                    </select>
+                    <span className="hint">
+                      {cfg.similarity_mode === 'off'
+                        ? '开启后可在离线 HTML 中跨目录全盘查找重复与相似画面'
+                        : cfg.similarity_mode === 'fast'
+                          ? '同大小首/中/尾 BLAKE3 + 照片/RAW/视频多帧视觉指纹'
+                          : '碰撞文件补做全量 BLAKE3 校验 + 多帧视觉指纹（最严谨）'}
+                    </span>
                   </div>
                 </div>
 
@@ -688,7 +838,22 @@ export default function App() {
             <div className="insp-head">
               <span>{phaseText(progress)}</span>
               <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)' }}>
-                {progress ? `${(progress.elapsed_ms / 1000).toFixed(1)}s` : '0.0s'}
+                {(() => {
+                  if (!progress) return '0.0s';
+                  const sec = progress.elapsed_ms / 1000;
+                  if (
+                    running &&
+                    progress.phase === 'decoding' &&
+                    progress.media_done >= 3 &&
+                    progress.media_total > progress.media_done &&
+                    sec >= 0.8
+                  ) {
+                    const rate = progress.media_done / sec;
+                    const rem = (progress.media_total - progress.media_done) / rate;
+                    return `${rate.toFixed(1)} 项/s · 剩 ${fmtEta(rem)}`;
+                  }
+                  return `${sec.toFixed(1)}s`;
+                })()}
               </span>
             </div>
 
@@ -801,22 +966,69 @@ export default function App() {
             <section className="section">
               <div className="section-title">
                 <span>专业格式解码器状态</span>
-                <button
-                  className="btn btn-sm"
-                  onClick={() => refreshDecoders(cfg.ffmpeg_path, cfg.redline_path)}
-                >
-                  <RefreshCw size={12} /> 重新检测
-                </button>
+                <div style={{ display: 'flex', gap: 6 }}>
+                  {decoders && (!decoders.ffmpeg_path || !decoders.prores_raw_supported) && (
+                    <button
+                      className="btn btn-sm btn-primary"
+                      style={{ height: 25, padding: '0 10px' }}
+                      disabled={!!installingDecoder || running}
+                      onClick={handleAutoInstallFfmpeg}
+                    >
+                      <Download size={12} />{' '}
+                      {installingDecoder === 'ffmpeg'
+                        ? '正在自动下载配置...'
+                        : decoders.ffmpeg_path
+                          ? '一键升级 FFmpeg (支持 ProRes RAW)'
+                          : '一键下载并配置 FFmpeg'}
+                    </button>
+                  )}
+                  <button
+                    className="btn btn-sm"
+                    disabled={!!installingDecoder}
+                    onClick={() => refreshDecoders(cfg.ffmpeg_path, cfg.redline_path)}
+                  >
+                    <RefreshCw size={12} /> 重新检测
+                  </button>
+                </div>
               </div>
+
+              {decoders && (!decoders.ffmpeg_path || !decoders.prores_raw_supported) && !installingDecoder && (
+                <div className="notice warn" style={{ marginBottom: 10 }}>
+                  {!decoders.ffmpeg_path
+                    ? '当前未检测到 FFmpeg / FFprobe，视频与 ProRes RAW 缩略图将无法解码。点击右上角「一键下载并配置 FFmpeg」即可自动拉取官方静态版本并完成配置（无需管理员权限）。'
+                    : '当前 FFmpeg 版本暂不支持原生 ProRes RAW 解码，点击「一键升级 FFmpeg」可自动下载并配置最新静态版。'}
+                </div>
+              )}
+
+              {installingDecoder && installProgress && (
+                <div className="install-box">
+                  <div className="install-box-head">
+                    <span>{installProgress.message}</span>
+                    <span className="install-pct">{installProgress.percent}%</span>
+                  </div>
+                  <div className="prog-track">
+                    <div className="prog-fill" style={{ width: `${installProgress.percent}%` }} />
+                  </div>
+                </div>
+              )}
+
+              {decoderNotice && (
+                <div
+                  className={`notice ${decoderNotice.ok ? 'ok' : 'err'}`}
+                  style={{ marginBottom: 10 }}
+                >
+                  {decoderNotice.text}
+                </div>
+              )}
 
               <table className="diag-table">
                 <thead>
                   <tr>
-                    <th style={{ width: '24%' }}>解码引擎</th>
-                    <th style={{ width: '26%' }}>覆盖格式</th>
-                    <th style={{ width: '16%' }}>状态</th>
+                    <th style={{ width: '20%' }}>解码引擎</th>
+                    <th style={{ width: '24%' }}>覆盖格式</th>
+                    <th style={{ width: '15%' }}>状态</th>
                     <th>路径 / 说明</th>
-                    <th style={{ width: '80px' }}>配置</th>
+                    <th style={{ width: '158px' }}>配置与安装</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -825,51 +1037,209 @@ export default function App() {
                     <td style={{ color: 'var(--text-dim)' }}>ARW, NEF, CR2, CR3, DNG, CinemaDNG</td>
                     <td><span className="tag ok">已内置</span></td>
                     <td style={{ color: 'var(--text-dim)' }}>v{decoders?.libraw_version || '0.22.3'}（内嵌预览 + 半尺寸解拜耳）</td>
-                    <td style={{ color: 'var(--text-muted)' }}>内置</td>
+                    <td style={{ color: 'var(--text-muted)' }}>内置无需安装</td>
+                  </tr>
+                  <tr>
+                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>RED R3D SDK 内核</td>
+                    <td style={{ color: 'var(--text-dim)' }}>RED .R3D (IPP2 + RMD), Nikon N-RAW .NEV</td>
+                    <td>
+                      {decoders?.r3d_sdk_version ? (
+                        <span className="tag ok">原生就绪</span>
+                      ) : (
+                        <span className="tag warn">未加载</span>
+                      )}
+                    </td>
+                    <td style={{ color: 'var(--text-dim)', wordBreak: 'break-all', fontFamily: 'Consolas, monospace', fontSize: 11 }}>
+                      {decoders?.r3d_sdk_version
+                        ? decoders.r3d_sdk_version.split('[')[0].trim()
+                        : '未找到运行时动态库（REDR3D-x64.dll / REDR3D.dylib），将自动回退到 REDline/代理'}
+                    </td>
+                    <td style={{ color: 'var(--text-muted)' }}>
+                      {decoders?.r3d_sdk_version ? '内置原生' : '缺失动态库'}
+                    </td>
                   </tr>
                   <tr>
                     <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>FFmpeg / FFprobe</td>
                     <td style={{ color: 'var(--text-dim)' }}>ProRes RAW, ProRes, MXF, DNxHR, HEVC</td>
                     <td>
                       {decoders?.ffmpeg_path ? (
-                        <span className="tag ok">
-                          {decoders.prores_raw_supported ? '含 ProRes RAW' : '已就绪'}
+                        <span className={`tag ${decoders.prores_raw_supported ? 'ok' : 'warn'}`}>
+                          {decoders.prores_raw_supported ? '含 ProRes RAW' : '版本偏旧'}
                         </span>
                       ) : (
-                        <span className="tag warn">未找到</span>
+                        <span className="tag warn">未安装</span>
                       )}
                     </td>
                     <td style={{ color: 'var(--text-dim)', wordBreak: 'break-all', fontFamily: 'Consolas, monospace', fontSize: 11 }}>
-                      {decoders?.ffmpeg_path || '未检测到，请手动指定 ffmpeg.exe'}
+                      {decoders?.ffmpeg_path || '未检测到，可点击右侧一键自动下载配置'}
                     </td>
                     <td>
-                      <button className="btn btn-sm" onClick={pickFfmpeg}>指定...</button>
+                      <div className="diag-ops">
+                        <button
+                          className={`btn btn-sm ${!decoders?.ffmpeg_path || !decoders?.prores_raw_supported ? 'btn-primary' : ''}`}
+                          style={{ height: 25, padding: '0 8px' }}
+                          disabled={!!installingDecoder || running}
+                          onClick={handleAutoInstallFfmpeg}
+                          title="自动从官方源下载静态 FFmpeg & FFprobe 并自动配置路径"
+                        >
+                          <Download size={11} />{' '}
+                          {!decoders?.ffmpeg_path
+                            ? '自动下载'
+                            : !decoders.prores_raw_supported
+                              ? '自动升级'
+                              : '重新下载'}
+                        </button>
+                        <button className="btn btn-sm" disabled={!!installingDecoder} onClick={pickFfmpeg}>
+                          指定...
+                        </button>
+                      </div>
                     </td>
                   </tr>
                   <tr>
                     <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>REDline CLI</td>
-                    <td style={{ color: 'var(--text-dim)' }}>RED .R3D (IPP2 + RMD 色彩)</td>
+                    <td style={{ color: 'var(--text-dim)' }}>RED .R3D 备用命令行通道</td>
                     <td>
-                      <span className={`tag ${decoders?.redline_path ? 'ok' : 'warn'}`}>
-                        {decoders?.redline_path ? '已就绪' : '回退模式'}
+                      <span className={`tag ${decoders?.redline_path || decoders?.r3d_sdk_version ? 'ok' : 'warn'}`}>
+                        {decoders?.redline_path ? '已就绪' : decoders?.r3d_sdk_version ? 'SDK 接管' : '回退模式'}
                       </span>
                     </td>
                     <td style={{ color: 'var(--text-dim)', wordBreak: 'break-all', fontSize: 11.5 }}>
-                      {decoders?.redline_path || '未安装 REDCINE-X 时自动走：伴生代理 → Shell → 纯 Rust 元数据头'}
+                      {decoders?.redline_path ||
+                        (decoders?.r3d_sdk_version
+                          ? '已由原生 RED R3D SDK 直接解码，无需额外安装 REDCINE-X PRO'
+                          : '未安装 REDCINE-X 时自动走：伴生代理 → 系统预览 → 纯 Rust 元数据头')}
                     </td>
                     <td>
-                      <button className="btn btn-sm" onClick={pickRedline}>指定...</button>
+                      <div className="diag-ops">
+                        {!decoders?.redline_path && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() =>
+                              handleOpenDecoderDownload(
+                                'redline',
+                                '已打开 RED 官方下载页，安装 REDCINE-X PRO 后点击「重新检测」即可自动识别 REDline。'
+                              )
+                            }
+                            title="前往 RED 官网下载 REDCINE-X PRO（内含 REDline）"
+                          >
+                            <Download size={11} /> 官方下载
+                          </button>
+                        )}
+                        <button className="btn btn-sm" onClick={pickRedline}>指定...</button>
+                      </div>
                     </td>
                   </tr>
                   <tr>
-                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>Windows Shell COM</td>
+                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>
+                      {decoders?.windows_shell_available ? 'Windows Shell COM' : 'macOS Quick Look'}
+                    </td>
                     <td style={{ color: 'var(--text-dim)' }}>BRAW, HEIC, PSD 及系统解码扩展</td>
                     <td><span className="tag ok">已启用</span></td>
-                    <td style={{ color: 'var(--text-dim)' }}>IShellItemImageFactory 原生回退通道</td>
-                    <td style={{ color: 'var(--text-muted)' }}>系统</td>
+                    <td style={{ color: 'var(--text-dim)' }}>
+                      {decoders?.windows_shell_available
+                        ? 'IShellItemImageFactory 原生回退通道（支持已安装的 BRAW / RAW 扩展）'
+                        : 'qlmanage 系统原生缩略图回退通道'}
+                    </td>
+                    <td>
+                      <div className="diag-ops">
+                        <button
+                          className="btn btn-sm"
+                          onClick={() =>
+                            handleOpenDecoderDownload(
+                              'braw',
+                              '已打开 Blackmagic RAW 官方下载页，安装后系统可直接预览 .braw 文件。'
+                            )
+                          }
+                          title="下载官方 Blackmagic RAW Player 以支持 .braw 预览"
+                        >
+                          BRAW 扩展
+                        </button>
+                        {decoders?.windows_shell_available && (
+                          <button
+                            className="btn btn-sm"
+                            onClick={() =>
+                              handleOpenDecoderDownload(
+                                'win_raw',
+                                '已唤起 Microsoft Store「原始图像扩展」安装页面。'
+                              )
+                            }
+                            title="打开 Microsoft Store 安装系统 RAW 图像扩展"
+                          >
+                            系统 RAW
+                          </button>
+                        )}
+                      </div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
+            </section>
+
+            <section className="section">
+              <div className="section-title">
+                <span>性能调度与序列抽样规则</span>
+              </div>
+              <div className="form-rows">
+                <div className="form-row">
+                  <label className="form-label">序列抽样阈值</label>
+                  <div className="control-inline">
+                    <div className="control-group">
+                      <input
+                        type="number"
+                        className="input mono"
+                        style={{ width: 86, flex: 'none' }}
+                        min={0}
+                        max={10000}
+                        step={50}
+                        value={cfg.seq_sample_threshold}
+                        onChange={(e) => {
+                          const v = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
+                          setCfg({ ...cfg, seq_sample_threshold: v });
+                        }}
+                      />
+                      <span className="hint">帧 / 单目录（默认 200；0 = 全部逐张解码）</span>
+                    </div>
+                  </div>
+                </div>
+                <div className="form-row">
+                  <label className="form-label" />
+                  <span className="hint">
+                    同目录连续编号 DNG / TIFF / EXR 少于此数量时逐张生成独立缩略图；达到或超过此数量自动均匀抽样解码以加速大盘扫描。所有文件条目都会保留，可在 HTML 内随时开关「序列折叠」。
+                  </span>
+                </div>
+
+                <div className="form-row" style={{ marginTop: 4 }}>
+                  <label className="form-label">磁盘 I/O 调度</label>
+                  <div className="control-inline">
+                    <div className="seg">
+                      <button
+                        type="button"
+                        className={`seg-btn ${cfg.disk_schedule === 'auto' ? 'active' : ''}`}
+                        onClick={() => setCfg({ ...cfg, disk_schedule: 'auto' })}
+                      >
+                        自动识别（推荐）
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${cfg.disk_schedule === 'hdd' ? 'active' : ''}`}
+                        onClick={() => setCfg({ ...cfg, disk_schedule: 'hdd' })}
+                      >
+                        机械硬盘 HDD（均衡顺序）
+                      </button>
+                      <button
+                        type="button"
+                        className={`seg-btn ${cfg.disk_schedule === 'ssd' ? 'active' : ''}`}
+                        onClick={() => setCfg({ ...cfg, disk_schedule: 'ssd' })}
+                      >
+                        固态盘 SSD（高并发）
+                      </button>
+                    </div>
+                    <span className="hint">
+                      16TB 机械硬盘建议选自动或 HDD 模式，避免多线程跨目录抢磁头导致掉速
+                    </span>
+                  </div>
+                </div>
+              </div>
             </section>
 
             <section className="section">
@@ -943,14 +1313,14 @@ export default function App() {
           <button
             className="engine-summary"
             onClick={() => setTab('decoders')}
-            title="点击查看或配置专业格式解码器"
+            title="点击查看或一键下载配置专业格式解码器"
           >
-            <span className={`dot ${decoders?.ffmpeg_path ? '' : 'warn'}`} />
+            <span className={`dot ${decoders?.ffmpeg_path && decoders?.prores_raw_supported ? '' : 'warn'}`} />
             LibRaw {decoders?.libraw_version?.split('-')[0] || '0.22.3'}
             {' · '}
-            FFmpeg {decoders?.ffmpeg_path ? (decoders.prores_raw_supported ? '就绪 (ProRes RAW)' : '就绪') : '缺失'}
+            R3D SDK {decoders?.r3d_sdk_version ? '9.2 就绪' : (decoders?.redline_path ? 'REDline' : '回退')}
             {' · '}
-            REDline {decoders?.redline_path ? '就绪' : '回退'}
+            FFmpeg {decoders?.ffmpeg_path ? (decoders.prores_raw_supported ? '就绪 (ProRes RAW)' : '需升级') : '缺失（点此自动下载）'}
           </button>
         </div>
 

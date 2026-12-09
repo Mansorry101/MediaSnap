@@ -21,7 +21,15 @@
   /* Single restrained steel-slate accent */
   --accent: #567696;
   --accent-hover: #6486a8;
-  --accent-tint: rgba(86, 118, 150, 0.16);
+  --accent-tint: rgba(86, 118, 150, 0.22);
+
+  /* Folder tree hierarchy tokens */
+  --tree-guide: rgba(255, 255, 255, 0.09);
+  --tree-guide-hover: rgba(255, 255, 255, 0.22);
+  --tree-guide-active: rgba(100, 134, 168, 0.62);
+  --tree-icon: #7a818c;
+  --tree-icon-open: #8aa8c7;
+  --tree-pill-bg: rgba(255, 255, 255, 0.055);
 
   /* Low-saturation format badge tones */
   --tag-r3d-bg: rgba(158, 86, 86, 0.85);
@@ -49,7 +57,13 @@
   --text-muted: #8a8a93;
   --accent: #446484;
   --accent-hover: #385470;
-  --accent-tint: rgba(68, 100, 132, 0.12);
+  --accent-tint: rgba(68, 100, 132, 0.16);
+  --tree-guide: rgba(0, 0, 0, 0.10);
+  --tree-guide-hover: rgba(0, 0, 0, 0.24);
+  --tree-guide-active: rgba(68, 100, 132, 0.55);
+  --tree-icon: #6c737d;
+  --tree-icon-open: #446484;
+  --tree-pill-bg: rgba(0, 0, 0, 0.055);
   --shadow: 0 10px 24px rgba(0, 0, 0, 0.1);
 }
 
@@ -139,31 +153,178 @@ svg { display: block; flex-shrink: 0; }
 
 /* Sidebar Tree */
 .sidebar {
-  width: 268px; min-width: 180px; max-width: 520px;
+  width: 288px; min-width: 200px; max-width: 560px;
   background: var(--surface); border-right: 1px solid var(--border);
   display: flex; flex-direction: column; flex-shrink: 0;
 }
 .sidebar-head {
-  height: 32px; padding: 0 12px; font-size: 11px; font-weight: 600; color: var(--text-muted);
+  height: 34px; padding: 0 8px 0 12px; font-size: 11px; font-weight: 600; color: var(--text-muted);
   border-bottom: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center;
+  gap: 8px; flex-shrink: 0;
 }
-.tree { flex: 1; overflow: auto; padding: 4px; }
+.sidebar-head-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.tree-total-badge {
+  font-size: 10.5px; font-weight: 500; padding: 0 5px; height: 17px; line-height: 17px;
+  border-radius: 3px; background: var(--tree-pill-bg); color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+.sidebar-tools { display: flex; align-items: center; gap: 2px; }
+.tree-tool-btn {
+  width: 22px; height: 22px; border-radius: 4px; border: 1px solid transparent;
+  background: transparent; color: var(--text-muted); cursor: pointer;
+  display: inline-grid; place-items: center; padding: 0;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+.tree-tool-btn:hover { background: var(--hover); color: var(--text-strong); border-color: var(--border); }
+.tree-tool-btn:active { transform: scale(0.94); }
+
+.tree { flex: 1; overflow: auto; padding: 6px 6px 18px 6px; }
+.tree-node { position: relative; }
+
+/* Nested children container with smooth height/opacity/slide animation */
+.tree-children {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  overflow: hidden;
+  position: relative;
+  transition: grid-template-rows 210ms cubic-bezier(0.22, 1, 0.36, 1), opacity 165ms ease;
+}
+.tree-children::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 0;
+  bottom: 8px;
+  width: 1px;
+  background: var(--tree-guide);
+  transition: background-color 180ms ease;
+  pointer-events: none;
+}
+.tree-node.expanded > .tree-children {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.tree-node:hover > .tree-children::before {
+  background: var(--tree-guide-hover);
+}
+.tree-node.ancestor > .tree-children::before {
+  background: var(--tree-guide-active);
+}
+.tree-children-inner {
+  overflow: hidden;
+  min-height: 0;
+  padding-left: 18px;
+  transform: translateY(-4px);
+  transition: transform 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.tree-node.expanded > .tree-children > .tree-children-inner {
+  transform: translateY(0);
+}
+/* Horizontal connector tick from parent vertical guide line to each child row */
+.tree-children-inner > .tree-node::before {
+  content: "";
+  position: absolute;
+  left: -6px;
+  top: 14px;
+  width: 6px;
+  height: 1px;
+  background: var(--tree-guide);
+  transition: background-color 180ms ease;
+  pointer-events: none;
+}
+.tree-node:hover > .tree-children > .tree-children-inner > .tree-node::before {
+  background: var(--tree-guide-hover);
+}
+.tree-children-inner > .tree-node.ancestor::before,
+.tree-children-inner > .tree-node.is-active-node::before {
+  background: var(--tree-guide-active);
+}
+
 .tree-row {
-  display: flex; align-items: center; gap: 5px; height: 26px; padding-right: 8px; border-radius: 4px;
-  cursor: pointer; user-select: none; position: relative; white-space: nowrap;
+  display: flex; align-items: center; gap: 5px; height: 28px;
+  padding: 0 8px 0 4px; margin: 0 0 2px 0; border-radius: 5px;
+  border: 1px solid transparent; cursor: pointer; user-select: none;
+  position: relative; white-space: nowrap; color: var(--text-dim);
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
-.tree-row:hover { background: var(--hover); }
-.tree-row.active { background: var(--active); color: var(--text-strong); font-weight: 500; }
+.tree-row::after {
+  content: "";
+  position: absolute;
+  left: 0; top: 5px; bottom: 5px; width: 2.5px; border-radius: 2px;
+  background: var(--accent);
+  transform: scaleY(0); opacity: 0;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1), opacity 150ms ease;
+}
+.tree-row:hover { background: var(--hover); color: var(--text-strong); }
+.tree-node.ancestor > .tree-row { color: var(--text); }
+.tree-node.is-root > .tree-row .tree-name { font-weight: 600; color: var(--text-strong); }
+.tree-row.active {
+  background: var(--active); border-color: var(--accent-tint);
+  color: var(--text-strong); font-weight: 500;
+}
+.tree-row.active::after { transform: scaleY(1); opacity: 1; }
+@keyframes treeLocatePulse {
+  0% { box-shadow: 0 0 0 0 rgba(86, 118, 150, 0.55); }
+  100% { box-shadow: 0 0 0 6px rgba(86, 118, 150, 0); }
+}
+.tree-row.locate-pulse { animation: treeLocatePulse 520ms ease-out; }
+
 .tree-toggle {
-  width: 15px; height: 15px; display: inline-grid; place-items: center;
-  color: var(--text-muted); flex-shrink: 0; font-size: 10px; border-radius: 3px;
+  width: 16px; height: 16px; display: inline-grid; place-items: center;
+  color: var(--text-muted); flex-shrink: 0; border-radius: 3px;
+  transition: background-color 140ms ease, color 140ms ease;
 }
-.tree-toggle:hover { background: var(--border-strong); color: var(--text-strong); }
-.tree-name { overflow: hidden; text-overflow: ellipsis; flex: 1; }
-.tree-size { font-size: 11px; color: var(--text-muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.tree-toggle:not(.is-leaf):hover { background: var(--border-strong); color: var(--text-strong); }
+.tree-toggle svg {
+  transition: transform 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  transform-origin: center;
+}
+.tree-node.expanded > .tree-row .tree-toggle svg { transform: rotate(90deg); }
+.tree-toggle.is-leaf { pointer-events: none; }
+.tree-leaf-dot {
+  width: 3px; height: 3px; border-radius: 50%; background: var(--border-strong); opacity: 0.7;
+}
+
+.tree-icon {
+  width: 15px; height: 15px; display: inline-grid; place-items: center;
+  color: var(--tree-icon); flex-shrink: 0;
+  transition: color 150ms ease, transform 150ms ease;
+}
+.tree-icon .ic-open { display: none; }
+.tree-node.expanded > .tree-row .tree-icon .ic-closed,
+.tree-row.active .tree-icon .ic-closed { display: none; }
+.tree-node.expanded > .tree-row .tree-icon .ic-open,
+.tree-row.active .tree-icon .ic-open { display: block; }
+.tree-node.expanded > .tree-row .tree-icon,
+.tree-node.ancestor > .tree-row .tree-icon,
+.tree-row.active .tree-icon { color: var(--tree-icon-open); }
+
+.tree-name { overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; font-size: 12.2px; }
+.tree-meta { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; margin-left: 4px; }
+.tree-cnt {
+  font-size: 10px; padding: 0 4.5px; height: 15px; line-height: 15px;
+  border-radius: 3px; background: var(--tree-pill-bg); color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.tree-row.active .tree-cnt { color: var(--text-dim); }
+.tree-size {
+  font-size: 10.5px; color: var(--text-muted); font-variant-numeric: tabular-nums;
+  min-width: 46px; text-align: right;
+}
+.tree-row.active .tree-size { color: var(--text-dim); }
+.tree-bar-track {
+  position: absolute; left: 24px; right: 8px; bottom: 1px; height: 1.5px;
+  pointer-events: none; overflow: hidden; border-radius: 1px;
+}
 .tree-bar {
-  position: absolute; left: 4px; bottom: 1px; height: 2px; border-radius: 1px;
-  background: var(--accent); opacity: 0.45; pointer-events: none;
+  height: 100%; border-radius: 1px; background: var(--accent); opacity: 0.42;
+  transition: opacity 150ms ease;
+}
+.tree-row.active .tree-bar, .tree-row:hover .tree-bar { opacity: 0.72; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tree-children, .tree-children-inner, .tree-toggle svg, .tree-row::after { transition: none !important; }
 }
 
 .splitter {
@@ -385,6 +546,49 @@ table.file-table tbody tr:hover { background: var(--hover); }
   opacity: 0; pointer-events: none; transition: all .15s; z-index: 2000; box-shadow: var(--shadow);
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Cross-Directory Similarity View */
+.sim-count-pill {
+  font-size: 10.5px; font-weight: 600; padding: 0 5px; height: 16px; line-height: 16px;
+  border-radius: 3px; background: var(--accent-tint); color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.sim-bar {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 10px 12px; margin-bottom: 12px; border-radius: 5px;
+  background: var(--surface); border: 1px solid var(--border);
+}
+.sim-stats { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; }
+.sim-stats strong { color: var(--text-strong); }
+.sim-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.sim-slider-wrap { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); }
+.sim-slider-wrap input[type="range"] { width: 92px; accent-color: var(--accent); cursor: pointer; }
+.sim-groups { display: flex; flex-direction: column; gap: 12px; }
+.sim-group {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 5px; overflow: hidden;
+}
+.sim-group-head {
+  padding: 7px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.sim-group-left { display: flex; align-items: center; gap: 8px; }
+.sim-tag {
+  font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 3px;
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text-strong);
+}
+.sim-tag.exact { background: rgba(94, 138, 111, 0.20); border-color: rgba(94, 138, 111, 0.5); color: #96c4a8; }
+.sim-tag.visual { background: var(--accent-tint); border-color: var(--accent); color: var(--text-strong); }
+.sim-group-grid {
+  padding: 10px; display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 10px;
+}
+.sim-dir-link {
+  font-size: 10.5px; color: var(--accent-hover); cursor: pointer;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sim-dir-link:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
@@ -418,6 +622,10 @@ table.file-table tbody tr:hover { background: var(--hover); }
     </div>
 
     <div class="top-actions">
+      <button class="btn" id="btnSimilarity" style="display:none;" title="跨目录全盘查找内容重复与视觉相似文件">
+        <span>相似文件</span>
+        <span class="sim-count-pill" id="simCountPill">0</span>
+      </button>
       <button class="btn" id="btnExport">导出</button>
       <button class="btn" id="btnTheme" title="切换深色/浅色模式">外观</button>
     </div>
@@ -426,8 +634,21 @@ table.file-table tbody tr:hover { background: var(--hover); }
   <div class="main">
     <aside class="sidebar" id="sidebar">
       <div class="sidebar-head">
-        <span>目录树</span>
-        <span id="treeCount"></span>
+        <div class="sidebar-head-left">
+          <span>目录树</span>
+          <span class="tree-total-badge" id="treeCount"></span>
+        </div>
+        <div class="sidebar-tools">
+          <button class="tree-tool-btn" id="btnTreeLocate" title="定位当前目录">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="5"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="2" y1="12" x2="5" y2="12"/><line x1="19" y1="12" x2="22" y2="12"/></svg>
+          </button>
+          <button class="tree-tool-btn" id="btnTreeExpand" title="展开下一层级（按住 Shift 展开全部）">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 8 12 13 17 8"/><polyline points="7 14 12 19 17 14"/></svg>
+          </button>
+          <button class="tree-tool-btn" id="btnTreeCollapse" title="折叠全部子目录">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="7 16 12 11 17 16"/><polyline points="7 10 12 5 17 10"/></svg>
+          </button>
+        </div>
       </div>
       <div class="tree" id="treeContainer"></div>
     </aside>
@@ -444,6 +665,7 @@ table.file-table tbody tr:hover { background: var(--hover); }
           <button class="pill" data-kind="raw_photo">RAW</button>
           <button class="pill" data-kind="photo">照片</button>
         </div>
+        <button class="btn active" id="btnFoldSeq" style="height:26px;font-size:11px;padding:0 8px;" title="开关是否将同目录连续编号的 DNG / TIFF / EXR / DPX 折叠为序列帧显示">序列折叠：开</button>
         <div class="view-controls">
           <input type="range" id="cardSize" class="size-slider" min="150" max="340" value="210" title="缩略图尺寸">
           <button class="btn active" id="btnViewGrid" title="画廊视图">
@@ -542,6 +764,9 @@ window.__MS_CHUNK__ = function(arr) {
   const rootSize = Math.max(1, DATA.total_size || 1);
 
   const SVG_FOLDER = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+  const SVG_FOLDER_OPEN = '<svg class="ic-open" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6a2 2 0 0 1 2-2h5l2 2h9a2 2 0 0 1 2 2v2H2V6z"/><path d="M2 10h20l-2 9a2 2 0 0 1-2 1H6a2 2 0 0 1-2-1l-2-9z"/></svg>';
+  const SVG_FOLDER_CLOSED = '<svg class="ic-closed" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
+  const SVG_CHEVRON = '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 6 15 12 9 18"/></svg>';
   const SVG_FOLDER_LG = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>';
 
   const storageKey = 'mediasnap_drv_' + (DATA.title || 'default');
@@ -549,6 +774,7 @@ window.__MS_CHUNK__ = function(arr) {
   let currentDirId = 0;
   let viewMode = 'grid';
   let kindFilter = 'all';
+  let foldSequences = (localStorage.getItem('mediasnap_fold_seq') ?? '1') !== '0';
   let searchQuery = '';
   let sortCol = 'name';
   let sortAsc = true;
@@ -558,6 +784,15 @@ window.__MS_CHUNK__ = function(arr) {
   const CHUNK_SIZE = 160;
   let lbItems = [];
   let lbIndex = -1;
+  let simOpen = false;
+  let simFilter = 'all'; // 'all' | 'exact' | 'video' | 'photo'
+  let simThreshold = 90;
+  let simGroupsAll = [];
+  let simGroupsFiltered = [];
+  let simRenderedGroups = 0;
+  let simFlatItems = [];
+  const SIM_GROUP_CHUNK = 30;
+  const simEnabled = !!(DATA.similarity_mode && DATA.similarity_mode !== 'off');
 
   const $ = id => document.getElementById(id);
   const treeEl = $('treeContainer');
@@ -684,71 +919,231 @@ window.__MS_CHUNK__ = function(arr) {
     return { text: ext || 'FILE', cls: '' };
   }
 
-  function renderTree() {
-    const out = [];
-    function walk(id, depth) {
-      const d = dirs[id];
-      if (!d) return;
-      const hasKids = d.subdirs && d.subdirs.length > 0;
-      const isExp = expandedDirs.has(id);
-      const pct = Math.min(100, Math.round((d.tree_size / rootSize) * 100));
-      out.push(
-        `<div class="tree-row${id === currentDirId && !searchQuery ? ' active' : ''}" data-dir="${id}" style="padding-left:${6 + depth * 14}px" title="${esc(d.name)} (${fmtBytes(d.tree_size)}, ${d.tree_files} 项)">` +
-        `<span class="tree-toggle" data-toggle="${id}">${hasKids ? (isExp ? '▾' : '▸') : ''}</span>` +
-        `<span style="color:var(--text-muted)">${SVG_FOLDER}</span>` +
-        `<span class="tree-name">${esc(d.name)}</span>` +
-        `<span class="tree-size">${fmtBytes(d.tree_size)}</span>` +
-        (pct >= 2 ? `<div class="tree-bar" style="width:${pct}%"></div>` : '') +
-        `</div>`
-      );
-      if (hasKids && isExp) {
-        for (const sid of d.subdirs) walk(sid, depth + 1);
+  const treeNodeMap = new Map();
+  const mountedChildren = new Set();
+
+  function createTreeNodeEl(id, isRoot) {
+    const d = dirs[id];
+    const hasKids = !!(d.subdirs && d.subdirs.length > 0);
+    const pct = Math.min(100, Math.round((d.tree_size / rootSize) * 100));
+
+    const node = document.createElement('div');
+    node.className = 'tree-node' + (isRoot ? ' is-root' : '');
+    node.dataset.node = String(id);
+
+    const row = document.createElement('div');
+    row.className = 'tree-row';
+    row.dataset.dir = String(id);
+    row.title = `${d.name} (${fmtBytes(d.tree_size)}, ${d.tree_files} 项${hasKids ? ', ' + d.subdirs.length + ' 子目录' : ''})`;
+    row.innerHTML =
+      `<span class="tree-toggle${hasKids ? '' : ' is-leaf'}" data-toggle="${id}">` +
+      (hasKids ? SVG_CHEVRON : '<span class="tree-leaf-dot"></span>') +
+      `</span>` +
+      `<span class="tree-icon">${SVG_FOLDER_CLOSED}${SVG_FOLDER_OPEN}</span>` +
+      `<span class="tree-name">${esc(d.name)}</span>` +
+      `<span class="tree-meta">` +
+      (d.tree_files > 0 ? `<span class="tree-cnt">${d.tree_files > 9999 ? '9999+' : d.tree_files}</span>` : '') +
+      `<span class="tree-size">${fmtBytes(d.tree_size)}</span>` +
+      `</span>` +
+      (pct >= 2 ? `<div class="tree-bar-track"><div class="tree-bar" style="width:${pct}%"></div></div>` : '');
+    node.appendChild(row);
+
+    if (hasKids) {
+      const childrenWrap = document.createElement('div');
+      childrenWrap.className = 'tree-children';
+      const inner = document.createElement('div');
+      inner.className = 'tree-children-inner';
+      childrenWrap.appendChild(inner);
+      node.appendChild(childrenWrap);
+    }
+
+    treeNodeMap.set(id, node);
+    return node;
+  }
+
+  function ensureTreeInit() {
+    if (treeNodeMap.size > 0 || !dirs.length) return;
+    const rootNode = createTreeNodeEl(0, true);
+    treeEl.innerHTML = '';
+    treeEl.appendChild(rootNode);
+    setNodeExpanded(0, true, false);
+  }
+
+  function mountDirectChildren(id) {
+    if (mountedChildren.has(id)) return false;
+    const d = dirs[id];
+    const node = treeNodeMap.get(id);
+    if (!d || !node || !d.subdirs || !d.subdirs.length) return false;
+    const inner = node.querySelector(':scope > .tree-children > .tree-children-inner');
+    if (!inner) return false;
+    const frag = document.createDocumentFragment();
+    for (const sid of d.subdirs) {
+      if (dirs[sid]) frag.appendChild(createTreeNodeEl(sid, false));
+    }
+    inner.appendChild(frag);
+    mountedChildren.add(id);
+    return true;
+  }
+
+  function setNodeExpanded(id, expand, animate = true) {
+    const d = dirs[id];
+    const node = treeNodeMap.get(id);
+    if (!d || !node || !d.subdirs || !d.subdirs.length) return;
+    if (expand) {
+      expandedDirs.add(id);
+      const justMounted = mountDirectChildren(id);
+      if (justMounted && animate) void node.offsetHeight;
+      node.classList.add('expanded');
+    } else {
+      expandedDirs.delete(id);
+      node.classList.remove('expanded');
+    }
+  }
+
+  function getAncestorChain(id) {
+    const chain = [];
+    let cur = id;
+    while (cur !== null && cur !== undefined && dirs[cur]) {
+      chain.push(cur);
+      const p = dirs[cur].parent;
+      if (p === cur) break;
+      cur = p;
+    }
+    chain.reverse();
+    return chain;
+  }
+
+  function syncTreeSelection(scrollIntoView = true, pulse = false) {
+    ensureTreeInit();
+    treeEl.querySelectorAll('.tree-row.active').forEach(el => el.classList.remove('active'));
+    treeEl.querySelectorAll('.tree-node.ancestor').forEach(el => el.classList.remove('ancestor'));
+    treeEl.querySelectorAll('.tree-node.is-active-node').forEach(el => el.classList.remove('is-active-node'));
+
+    const chain = getAncestorChain(currentDirId);
+    for (let i = 0; i < chain.length; i++) {
+      const nid = chain[i];
+      if (i < chain.length - 1) {
+        setNodeExpanded(nid, true, true);
+        const ancNode = treeNodeMap.get(nid);
+        if (ancNode) ancNode.classList.add('ancestor');
       }
     }
-    if (dirs.length) walk(0, 0);
-    treeEl.innerHTML = out.join('');
+
+    const activeNode = treeNodeMap.get(currentDirId);
+    if (activeNode && !searchQuery) {
+      activeNode.classList.add('is-active-node');
+      const row = activeNode.querySelector(':scope > .tree-row');
+      if (row) {
+        row.classList.add('active');
+        if (pulse) {
+          row.classList.remove('locate-pulse');
+          void row.offsetWidth;
+          row.classList.add('locate-pulse');
+        }
+        if (scrollIntoView) {
+          setTimeout(() => {
+            row.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+          }, 120);
+        }
+      }
+    }
   }
 
   treeEl.addEventListener('click', e => {
     const tgl = e.target.closest('[data-toggle]');
-    if (tgl) {
+    if (tgl && !tgl.classList.contains('is-leaf')) {
+      e.stopPropagation();
       const id = Number(tgl.dataset.toggle);
-      if (expandedDirs.has(id)) expandedDirs.delete(id);
-      else expandedDirs.add(id);
-      renderTree();
+      setNodeExpanded(id, !expandedDirs.has(id), true);
       return;
     }
     const row = e.target.closest('[data-dir]');
     if (row) {
+      const id = Number(row.dataset.dir);
+      const d = dirs[id];
+      const hasKids = !!(d && d.subdirs && d.subdirs.length);
+      const wasActive = (id === currentDirId && !searchQuery);
       searchEl.value = ''; searchQuery = '';
-      openDir(Number(row.dataset.dir));
+      if (wasActive) {
+        if (hasKids) setNodeExpanded(id, !expandedDirs.has(id), true);
+      } else {
+        openDir(id, true, false);
+        if (hasKids && !expandedDirs.has(id)) setNodeExpanded(id, true, true);
+      }
     }
   });
 
-  function expandAncestors(id) {
-    let cur = id;
-    while (cur !== null && cur !== undefined) {
-      expandedDirs.add(cur);
-      const p = dirs[cur] ? dirs[cur].parent : null;
-      if (p === cur) break;
-      cur = p;
-    }
-  }
+  $('btnTreeLocate').onclick = () => {
+    syncTreeSelection(true, true);
+    const activeNode = treeNodeMap.get(currentDirId);
+    const row = activeNode ? activeNode.querySelector(':scope > .tree-row') : null;
+    if (row) setTimeout(() => row.scrollIntoView({ block: 'center', behavior: 'smooth' }), 150);
+  };
 
-  function openDir(id, pushHash = true) {
+  $('btnTreeExpand').onclick = e => {
+    ensureTreeInit();
+    if (e.shiftKey) {
+      const limit = Math.min(dirs.length, 2000);
+      let count = 0;
+      const queue = [0];
+      while (queue.length && count < limit) {
+        const id = queue.shift();
+        const d = dirs[id];
+        if (d && d.subdirs && d.subdirs.length) {
+          setNodeExpanded(id, true, false);
+          for (const sid of d.subdirs) { queue.push(sid); count++; }
+        }
+      }
+      toast(dirs.length > 2000 ? '目录较多，已展开前 2000 项' : '已展开全部目录');
+      return;
+    }
+    // Expand one more level of currently mounted & visible collapsed nodes
+    const toExpand = [];
+    for (const [id, node] of treeNodeMap.entries()) {
+      const d = dirs[id];
+      if (!d || !d.subdirs || !d.subdirs.length || expandedDirs.has(id)) continue;
+      if (id === 0 || (d.parent !== null && expandedDirs.has(d.parent))) {
+        toExpand.push(id);
+      }
+    }
+    if (!toExpand.length) {
+      toast('所有目录已处于展开状态');
+      return;
+    }
+    for (const id of toExpand) setNodeExpanded(id, true, true);
+    toast(`已展开 ${toExpand.length} 个下级目录`);
+  };
+
+  $('btnTreeCollapse').onclick = () => {
+    ensureTreeInit();
+    for (const id of Array.from(expandedDirs)) {
+      if (id !== 0) setNodeExpanded(id, false, true);
+    }
+    setNodeExpanded(0, true, false);
+    toast('已折叠全部子目录');
+  };
+
+  function openDir(id, pushHash = true, scrollTree = true) {
     if (!dirs[id]) return;
+    if (simOpen) {
+      simOpen = false;
+      $('btnSimilarity').classList.remove('active');
+    }
     currentDirId = id;
-    expandAncestors(id);
     if (pushHash) {
       const targetHash = '#' + (dirs[id].rel || '');
       if (location.hash !== targetHash) history.replaceState(null, '', targetHash);
     }
-    renderTree();
+    syncTreeSelection(scrollTree, false);
     renderBreadcrumbs();
     rebuildItems();
   }
 
   function renderBreadcrumbs() {
+    if (simOpen) {
+      breadcrumbsEl.innerHTML = `<span class="crumb current">全盘相似文件比对（跨目录 · ${DATA.similarity_mode === 'strict' ? '严格全量校验' : '快速内容指纹'}）</span>`;
+      return;
+    }
     if (searchQuery) {
       breadcrumbsEl.innerHTML = `<span class="crumb current">搜索: ${esc(searchQuery)}</span>`;
       return;
@@ -800,6 +1195,131 @@ window.__MS_CHUNK__ = function(arr) {
     return { scope, testFn };
   }
 
+  const SEQ_EXTS = new Set(['dng', 'tif', 'tiff', 'exr', 'dpx', 'cin', 'ari', 'arx']);
+  const SEQ_NAME_RE = /^(.*?)(\d{3,8})$/;
+  const SEQ_PAREN_RE = /^(.+?\s*\()(\d{1,7})\)$/;
+
+  function foldDirImageSequences(rawFiles) {
+    if (!foldSequences || !rawFiles || rawFiles.length < 3) return rawFiles;
+    const groups = new Map();
+    const out = [];
+
+    for (let i = 0; i < rawFiles.length; i++) {
+      const f = rawFiles[i];
+      const extLow = (f.ext || '').toLowerCase();
+      if (!f.seq && SEQ_EXTS.has(extLow)) {
+        const dot = f.name.lastIndexOf('.');
+        const stem = dot > 0 ? f.name.slice(0, dot) : f.name;
+        const m = SEQ_NAME_RE.exec(stem) || SEQ_PAREN_RE.exec(stem);
+        if (m) {
+          const isParen = m[0].endsWith(')') && m[1].endsWith('(');
+          const prefix = m[1];
+          const numStr = m[2];
+          const frameNum = Number(numStr);
+          if (Number.isFinite(frameNum)) {
+            const key = prefix + '\0' + extLow + (isParen ? '\0)' : '');
+            let g = groups.get(key);
+            if (!g) { g = { prefix, extLow, isParen, items: [] }; groups.set(key, g); }
+            g.items.push({ frameNum, pad: isParen ? 1 : numStr.length, file: f });
+            continue;
+          }
+        }
+      }
+      out.push(f);
+    }
+
+    for (const g of groups.values()) {
+      if (g.items.length < 3) {
+        for (const it of g.items) out.push(it.file);
+        continue;
+      }
+      g.items.sort((a, b) => a.frameNum - b.frameNum);
+      const start = g.items[0].frameNum;
+      const end = g.items[g.items.length - 1].frameNum;
+      const pad = g.items[0].pad;
+      const expected = end - start + 1;
+      const actual = g.items.length;
+      const missing = Math.max(0, expected - actual);
+      if (missing > 50 && actual * 2 < expected) {
+        for (const it of g.items) out.push(it.file);
+        continue;
+      }
+
+      let totalSize = 0, latestMtime = 0;
+      const withThumbs = [];
+      let firstMeta = null;
+      for (const it of g.items) {
+        totalSize += it.file.size || 0;
+        if ((it.file.mtime || 0) > latestMtime) latestMtime = it.file.mtime || 0;
+        if (it.file.thumb) withThumbs.push(it.file.thumb);
+        if (!firstMeta && it.file.meta) firstMeta = it.file.meta;
+      }
+
+      // Pick up to 6 evenly-spaced frame thumbnails for live hover-scrubbing
+      const seqThumbs = [];
+      if (withThumbs.length > 0) {
+        const k = Math.min(6, withThumbs.length);
+        if (k === 1) {
+          seqThumbs.push(withThumbs[0]);
+        } else {
+          let lastTi = -1;
+          for (let i = 0; i < k; i++) {
+            const ti = Math.min(withThumbs.length - 1, Math.floor(((i + 0.5) / k) * withThumbs.length));
+            if (ti !== lastTi) { lastTi = ti; seqThumbs.push(withThumbs[ti]); }
+          }
+        }
+      }
+
+      const firstF = g.items[0].file;
+      const extOrig = firstF.ext || g.extLow;
+      const extUp = g.extLow.toUpperCase();
+      const padNum = n => String(n).padStart(pad, '0');
+      const codecMap = {
+        dng: 'CinemaDNG Sequence', exr: 'OpenEXR Sequence', dpx: 'DPX Sequence',
+        ari: 'ARRIRAW Sequence', arx: 'ARRIRAW Sequence', tif: 'TIFF Sequence', tiff: 'TIFF Sequence'
+      };
+      out.push({
+        name: `${g.prefix}[${padNum(start)}-${padNum(end)}]${g.isParen ? ')' : ''}.${extOrig}`,
+        size: totalSize,
+        mtime: latestMtime,
+        ext: extOrig,
+        kind: 'sequence',
+        thumb: seqThumbs[0] || null,
+        thumb_frames: seqThumbs.length || 1,
+        _seqThumbs: seqThumbs,
+        _dynamicSeq: true,
+        meta: Object.assign({}, firstMeta || {}, { codec: codecMap[g.extLow] || (extUp + ' Sequence') }),
+        seq: {
+          start_frame: start,
+          end_frame: end,
+          frame_count: actual,
+          missing_frames: missing,
+          first_file: firstF.name,
+          kind_label: `${extUp} SEQ`,
+          frames: g.items.slice(0, 500).map(it => ({
+            name: it.file.name, size: it.file.size, mtime: it.file.mtime
+          }))
+        }
+      });
+    }
+    return out;
+  }
+
+  function updateFoldSeqButton() {
+    const btn = $('btnFoldSeq');
+    if (!btn) return;
+    btn.classList.toggle('active', foldSequences);
+    btn.textContent = foldSequences ? '序列折叠：开' : '序列折叠：关';
+  }
+  updateFoldSeqButton();
+  $('btnFoldSeq').onclick = () => {
+    foldSequences = !foldSequences;
+    localStorage.setItem('mediasnap_fold_seq', foldSequences ? '1' : '0');
+    updateFoldSeqButton();
+    if (!simOpen) rebuildItems();
+    toast(foldSequences ? '已开启序列折叠（连续编号 DNG/TIFF 合并显示）' : '已关闭序列折叠（全部按单帧独立显示）');
+  };
+
   function rebuildItems() {
     const items = [];
     if (searchQuery) {
@@ -812,7 +1332,8 @@ window.__MS_CHUNK__ = function(arr) {
             items.push({ isDir: true, dirId: d.id, dir: d, name: d.name, size: d.tree_size, mtime: d.mtime });
           }
         }
-        for (const f of d.files) {
+        const effFiles = foldDirImageSequences(d.files);
+        for (const f of effFiles) {
           if (!matchesKind(f)) continue;
           const hay = f.name + ' ' + ((f.meta && f.meta.codec) || '') + ' ' + ((f.meta && f.meta.cam) || '');
           if (testFn(hay)) items.push({ isDir: false, dir: d, file: f, name: f.name, size: f.size, mtime: f.mtime });
@@ -827,7 +1348,8 @@ window.__MS_CHUNK__ = function(arr) {
             items.push({ isDir: true, dirId: sid, dir: sd, name: sd.name, size: sd.tree_size, mtime: sd.mtime });
           }
         }
-        for (const f of d.files) {
+        const effFiles = foldDirImageSequences(d.files);
+        for (const f of effFiles) {
           if (!matchesKind(f)) continue;
           items.push({ isDir: false, dir: d, file: f, name: f.name, size: f.size, mtime: f.mtime });
         }
@@ -915,9 +1437,14 @@ window.__MS_CHUNK__ = function(arr) {
     }
     const f = it.file;
     const badge = getBadgeInfo(f);
-    const frames = f.thumb_frames || 1;
+    const seqThumbs = f._seqThumbs && f._seqThumbs.length > 1 ? f._seqThumbs : null;
+    const frames = seqThumbs ? seqThumbs.length : (f.thumb_frames || 1);
     let mediaHtml = '';
-    if (f.thumb && frames > 1) {
+    if (seqThumbs) {
+      mediaHtml =
+        `<img class="seq-scrub-img" data-seq-item="${idx}" src="${esc(seqThumbs[0])}" loading="lazy" decoding="async" alt="">` +
+        `<div class="scrub-bar"><div class="scrub-fill"></div></div>`;
+    } else if (f.thumb && frames > 1) {
       mediaHtml =
         `<div class="scrub-canvas" data-frames="${frames}" style="background-image:url('${esc(f.thumb)}');background-size:${frames * 100}% 100%;"></div>` +
         `<div class="scrub-bar"><div class="scrub-fill"></div></div>`;
@@ -966,7 +1493,8 @@ window.__MS_CHUNK__ = function(arr) {
     }
     const f = it.file;
     const badge = getBadgeInfo(f);
-    const frames = f.thumb_frames || 1;
+    const seqThumbs = f._seqThumbs && f._seqThumbs.length > 1 ? f._seqThumbs : null;
+    const frames = seqThumbs ? 1 : (f.thumb_frames || 1);
     let thumbHtml = '';
     if (f.thumb && frames > 1) {
       thumbHtml = `<div class="row-thumb" data-lb-idx="${idx}"><div style="width:100%;height:100%;background:url('${esc(f.thumb)}') 0% 50% / ${frames * 100}% 100% no-repeat;"></div></div>`;
@@ -997,13 +1525,430 @@ window.__MS_CHUNK__ = function(arr) {
     );
   }
 
+  // ===== Cross-Directory Content Similarity Engine (Layer 1: Exact BLAKE3 + Layer 2: 64-bit Visual pHash) =====
+  const POP8 = new Uint8Array(256);
+  for (let i = 0; i < 256; i++) POP8[i] = POP8[i >> 1] + (i & 1);
+  function pop32(x) {
+    return POP8[x & 255] + POP8[(x >>> 8) & 255] + POP8[(x >>> 16) & 255] + POP8[(x >>> 24) & 255];
+  }
+  function parseHash64(hex) {
+    return [parseInt(hex.slice(0, 8), 16) >>> 0, parseInt(hex.slice(8, 16), 16) >>> 0];
+  }
+  function ham64(aHi, aLo, bHi, bLo) {
+    return pop32((aHi ^ bHi) >>> 0) + pop32((aLo ^ bLo) >>> 0);
+  }
+
+  let _simPrepared = null;
+  function prepareSimIndex() {
+    if (_simPrepared) return _simPrepared;
+    const exactMap = new Map();
+    const photos = [];
+    const videos = [];
+
+    for (let di = 0; di < dirs.length; di++) {
+      const d = dirs[di];
+      for (let fi = 0; fi < d.files.length; fi++) {
+        const f = d.files[fi];
+        if (f.fhash) {
+          let arr = exactMap.get(f.fhash);
+          if (!arr) { arr = []; exactMap.set(f.fhash, arr); }
+          arr.push({ dir: d, file: f });
+        }
+        if (f.vhash && f.vhash.length > 0) {
+          const parsed = f.vhash.filter(h => typeof h === 'string' && h.length === 16).map(parseHash64);
+          if (parsed.length > 0) {
+            const rec = {
+              dir: d,
+              file: f,
+              hashes: parsed,
+              dur: (f.meta && f.meta.dur) ? Number(f.meta.dur) : 0,
+            };
+            if (f.kind === 'photo' || f.kind === 'raw_photo') photos.push(rec);
+            else if (f.kind === 'video' || f.kind === 'pro_video' || f.kind === 'sequence') videos.push(rec);
+          }
+        }
+      }
+    }
+    _simPrepared = { exactMap, photos, videos };
+    return _simPrepared;
+  }
+
+  function clusterVisualPool(pool, category, thresholdPct) {
+    const n = pool.length;
+    if (n < 2) return [];
+    const maxDist = Math.floor((100 - thresholdPct) * 64 / 100);
+    const parent = new Int32Array(n);
+    for (let i = 0; i < n; i++) parent[i] = i;
+    const find = x => { while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; } return x; };
+    const union = (a, b) => { const ra = find(a), rb = find(b); if (ra !== rb) parent[rb] = ra; };
+    const pairSims = new Map();
+
+    const evalPair = (i, j) => {
+      const a = pool[i], b = pool[j];
+      if (category === 'video' && a.dur > 0 && b.dur > 0) {
+        const ratio = Math.min(a.dur, b.dur) / Math.max(a.dur, b.dur);
+        if (ratio < 0.72) return;
+      }
+      const ha = a.hashes, hb = b.hashes;
+      let dist;
+      if (ha.length === 1 && hb.length === 1) {
+        dist = ham64(ha[0][0], ha[0][1], hb[0][0], hb[0][1]);
+      } else {
+        const shortH = ha.length <= hb.length ? ha : hb;
+        const longH = ha.length <= hb.length ? hb : ha;
+        let sum = 0;
+        for (let k = 0; k < shortH.length; k++) {
+          let best = 64;
+          const sh = shortH[k];
+          for (let m = 0; m < longH.length; m++) {
+            const d = ham64(sh[0], sh[1], longH[m][0], longH[m][1]);
+            if (d < best) best = d;
+          }
+          sum += best;
+        }
+        dist = sum / shortH.length;
+      }
+      if (dist <= maxDist) {
+        const sim = Math.round((1 - dist / 64) * 100);
+        if (sim >= thresholdPct) {
+          union(i, j);
+          const key = i < j ? `${i}:${j}` : `${j}:${i}`;
+          pairSims.set(key, sim);
+        }
+      }
+    };
+
+    if (n <= 2400) {
+      for (let i = 0; i < n; i++) {
+        for (let j = i + 1; j < n; j++) evalPair(i, j);
+      }
+    } else {
+      // Multi-Index Hashing (8x8-bit bands) for fast pruning on large drives
+      const buckets = new Map();
+      const checked = new Set();
+      for (let i = 0; i < n; i++) {
+        const h0 = pool[i].hashes[0];
+        const hi = h0[0], lo = h0[1];
+        const keys = [
+          hi & 255, 256 | ((hi >>> 8) & 255), 512 | ((hi >>> 16) & 255), 768 | ((hi >>> 24) & 255),
+          1024 | (lo & 255), 1280 | ((lo >>> 8) & 255), 1536 | ((lo >>> 16) & 255), 1792 | ((lo >>> 24) & 255),
+        ];
+        for (const k of keys) {
+          let b = buckets.get(k);
+          if (!b) { b = []; buckets.set(k, b); }
+          if (b.length < 300) {
+            for (let t = 0; t < b.length; t++) {
+              const j = b[t];
+              const pk = j * n + i;
+              if (!checked.has(pk)) { checked.add(pk); evalPair(j, i); }
+            }
+          }
+          b.push(i);
+        }
+      }
+    }
+
+    const comps = new Map();
+    for (let i = 0; i < n; i++) {
+      const r = find(i);
+      let c = comps.get(r);
+      if (!c) { c = []; comps.set(r, c); }
+      c.push(i);
+    }
+
+    const out = [];
+    for (const idxs of comps.values()) {
+      if (idxs.length < 2) continue;
+      // Skip if every item in this visual component already has the exact same binary fhash
+      const firstFhash = pool[idxs[0]].file.fhash;
+      if (firstFhash && idxs.every(idx => pool[idx].file.fhash === firstFhash)) continue;
+
+      let simSum = 0, simCnt = 0;
+      for (let a = 0; a < idxs.length; a++) {
+        for (let b = a + 1; b < idxs.length; b++) {
+          const i1 = idxs[a], i2 = idxs[b];
+          const k = i1 < i2 ? `${i1}:${i2}` : `${i2}:${i1}`;
+          if (pairSims.has(k)) { simSum += pairSims.get(k); simCnt++; }
+        }
+      }
+      const items = idxs.map(i => ({ dir: pool[i].dir, file: pool[i].file }))
+        .sort((a, b) => (b.file.size || 0) - (a.file.size || 0));
+      const totalSize = items.reduce((s, it) => s + (it.file.size || 0), 0);
+      const maxSize = items[0].file.size || 0;
+      out.push({
+        type: 'visual',
+        category,
+        sim: simCnt > 0 ? Math.round(simSum / simCnt) : thresholdPct,
+        totalSize,
+        reclaimable: Math.max(0, totalSize - maxSize),
+        items,
+      });
+    }
+    return out;
+  }
+
+  function recomputeSimilarityGroups() {
+    const idx = prepareSimIndex();
+    const groups = [];
+
+    for (const items of idx.exactMap.values()) {
+      if (items.length < 2) continue;
+      const sorted = items.slice().sort((a, b) => a.dir.rel.localeCompare(b.dir.rel));
+      const totalSize = sorted.reduce((s, it) => s + (it.file.size || 0), 0);
+      const maxSize = sorted[0].file.size || 0;
+      groups.push({
+        type: 'exact',
+        category: 'exact',
+        sim: 100,
+        totalSize,
+        reclaimable: Math.max(0, totalSize - maxSize),
+        items: sorted,
+      });
+    }
+
+    if (simThreshold < 100) {
+      groups.push(...clusterVisualPool(idx.videos, 'video', simThreshold));
+      groups.push(...clusterVisualPool(idx.photos, 'photo', simThreshold));
+    }
+
+    groups.sort((a, b) => (b.reclaimable - a.reclaimable) || (b.sim - a.sim));
+    simGroupsAll = groups;
+    $('simCountPill').textContent = String(groups.length);
+    return groups;
+  }
+
+  function renderSimilarityView(reset = true) {
+    if (reset) {
+      recomputeSimilarityGroups();
+      simGroupsFiltered = simGroupsAll.filter(g => {
+        if (simFilter === 'all') return true;
+        if (simFilter === 'exact') return g.type === 'exact';
+        return g.category === simFilter;
+      });
+      simFlatItems = [];
+      for (const g of simGroupsFiltered) {
+        for (const it of g.items) simFlatItems.push({ isDir: false, dir: it.dir, file: it.file });
+      }
+      lbItems = simFlatItems;
+      simRenderedGroups = 0;
+
+      const exactCnt = simGroupsAll.filter(g => g.type === 'exact').length;
+      const vidCnt = simGroupsAll.filter(g => g.category === 'video').length;
+      const phoCnt = simGroupsAll.filter(g => g.category === 'photo').length;
+      const totalFilesInGroups = simGroupsFiltered.reduce((s, g) => s + g.items.length, 0);
+      const exactReclaim = simGroupsFiltered.filter(g => g.type === 'exact').reduce((s, g) => s + g.reclaimable, 0);
+      const totalReclaim = simGroupsFiltered.reduce((s, g) => s + g.reclaimable, 0);
+
+      viewportEl.scrollTop = 0;
+      viewportEl.innerHTML =
+        `<div class="sim-bar">` +
+        `<div class="sim-stats">` +
+        `跨目录检出 <strong>${simGroupsFiltered.length}</strong> 组 · 共 <strong>${totalFilesInGroups}</strong> 个文件` +
+        (exactReclaim > 0 ? ` · 完全重复可释放 <strong>${fmtBytes(exactReclaim)}</strong>` : '') +
+        (totalReclaim > exactReclaim ? ` · 含相似总计 <strong>${fmtBytes(totalReclaim)}</strong>` : '') +
+        `</div>` +
+        `<div class="sim-controls">` +
+        `<div class="filter-pills" id="simPills">` +
+        `<button class="pill${simFilter === 'all' ? ' active' : ''}" data-sim-filter="all">全部 (${simGroupsAll.length})</button>` +
+        `<button class="pill${simFilter === 'exact' ? ' active' : ''}" data-sim-filter="exact">完全相同 (${exactCnt})</button>` +
+        `<button class="pill${simFilter === 'video' ? ' active' : ''}" data-sim-filter="video">视频/代理 (${vidCnt})</button>` +
+        `<button class="pill${simFilter === 'photo' ? ' active' : ''}" data-sim-filter="photo">照片/RAW (${phoCnt})</button>` +
+        `</div>` +
+        `<label class="sim-slider-wrap" title="调整视觉画面匹配严格度，100% 仅显示二进制完全相同">` +
+        `<span>相似度</span>` +
+        `<input type="range" id="simSlider" min="84" max="100" step="1" value="${simThreshold}">` +
+        `<strong id="simSliderVal" style="color:var(--text-strong);min-width:38px;">≥${simThreshold}%</strong>` +
+        `</label>` +
+        `<button class="btn" id="btnExportSimCsv">导出 CSV</button>` +
+        `<button class="btn" id="btnExitSim">返回目录</button>` +
+        `</div></div>` +
+        (simGroupsFiltered.length === 0
+          ? `<div class="load-more" style="padding:60px 20px;">当前阈值（≥${simThreshold}%）下未检测到跨目录重复或相似文件。可尝试调低左侧相似度滑块。</div>`
+          : `<div class="sim-groups" id="simGroupsRoot"></div><div class="load-more" id="simLoadMore"></div>`);
+
+      $('footerSummary').textContent = `相似比对视图 · ${simGroupsFiltered.length} 组 · ${totalFilesInGroups} 个文件`;
+
+      const pillsEl = $('simPills');
+      if (pillsEl) {
+        pillsEl.onclick = e => {
+          const p = e.target.closest('[data-sim-filter]');
+          if (!p) return;
+          simFilter = p.dataset.simFilter;
+          renderSimilarityView(true);
+        };
+      }
+      const sliderEl = $('simSlider');
+      if (sliderEl) {
+        sliderEl.oninput = e => {
+          simThreshold = Number(e.target.value);
+          $('simSliderVal').textContent = `≥${simThreshold}%`;
+        };
+        sliderEl.onchange = () => renderSimilarityView(true);
+      }
+      const exitBtn = $('btnExitSim');
+      if (exitBtn) exitBtn.onclick = () => openDir(currentDirId, false, false);
+      const expBtn = $('btnExportSimCsv');
+      if (expBtn) expBtn.onclick = exportSimilarityCsv;
+    }
+
+    if (simGroupsFiltered.length === 0) return;
+
+    const root = $('simGroupsRoot');
+    const nextEnd = Math.min(simGroupsFiltered.length, simRenderedGroups + SIM_GROUP_CHUNK);
+    let flatOffset = 0;
+    for (let k = 0; k < simRenderedGroups; k++) flatOffset += simGroupsFiltered[k].items.length;
+
+    const htmlParts = [];
+    for (let gi = simRenderedGroups; gi < nextEnd; gi++) {
+      const g = simGroupsFiltered[gi];
+      const tagCls = g.type === 'exact' ? 'exact' : 'visual';
+      const tagLabel = g.type === 'exact'
+        ? '完全相同 · 100%'
+        : (g.category === 'video' ? `视频画面相似 · ${g.sim}%` : `照片视觉相似 · ${g.sim}%`);
+
+      const cards = g.items.map(it => {
+        const fIdx = flatOffset++;
+        const f = it.file;
+        const badge = getBadgeInfo(f);
+        const frames = f.thumb_frames || 1;
+        let mediaHtml = '';
+        if (f.thumb && frames > 1) {
+          mediaHtml =
+            `<div class="scrub-canvas" data-frames="${frames}" style="background-image:url('${esc(f.thumb)}');background-size:${frames * 100}% 100%;"></div>` +
+            `<div class="scrub-bar"><div class="scrub-fill"></div></div>`;
+        } else if (f.thumb) {
+          mediaHtml = `<img src="${esc(f.thumb)}" loading="lazy" decoding="async" alt="">`;
+        } else {
+          mediaHtml = `<div class="placeholder-icon"><div class="placeholder-ext">${esc(badge.text)}</div><span>NO PREVIEW</span></div>`;
+        }
+        const durStr = f.meta && f.meta.dur ? fmtDur(f.meta.dur) : (f.seq ? `${f.seq.frame_count}F` : '');
+        const techParts = [
+          (f.meta && f.meta.w && f.meta.h) ? `${f.meta.w}×${f.meta.h}` : '',
+          (f.meta && f.meta.fps) ? `${f.meta.fps}p` : '',
+          f.meta && f.meta.codec,
+        ].filter(Boolean);
+        const href = buildHref(it.dir, f);
+        const dirLabel = it.dir.rel ? '/' + it.dir.rel : '/ (根目录)';
+
+        return (
+          `<div class="card">` +
+          `<div class="card-media" data-sim-lb="${fIdx}">` +
+          mediaHtml +
+          `<div class="card-badges"><span class="badge ${badge.cls}">${esc(badge.text)}</span>` +
+          (frames > 1 ? `<span class="badge">${frames}F</span>` : '') +
+          `</div>` +
+          (durStr ? `<span class="badge-dur">${esc(durStr)}</span>` : '') +
+          `</div>` +
+          `<div class="card-body">` +
+          `<div class="card-title" title="${esc(f.name)}">${DATA.link_files ? `<a href="${esc(href)}" target="_blank">${esc(f.name)}</a>` : esc(f.name)}</div>` +
+          `<div class="sim-dir-link" data-open-dir="${it.dir.id}" title="跳转到此目录: ${esc(dirLabel)}">${esc(dirLabel)}</div>` +
+          `<div class="card-meta"><span>${fmtBytes(f.size)}</span><span>${fmtDate(f.mtime)}</span></div>` +
+          `<div class="card-tech" title="${esc(techParts.join(' · '))}">${esc(techParts.join(' · ') || '—')}</div>` +
+          `<div class="card-actions">` +
+          `<button class="mini-btn" data-sim-copy="${fIdx}">复制路径</button>` +
+          `<a class="mini-btn" href="${esc(buildRevealHref(it.dir, f))}">定位盘符</a>` +
+          `</div></div></div>`
+        );
+      }).join('');
+
+      htmlParts.push(
+        `<div class="sim-group">` +
+        `<div class="sim-group-head">` +
+        `<div class="sim-group-left">` +
+        `<span class="sim-tag ${tagCls}">${tagLabel}</span>` +
+        `<span style="color:var(--text-dim);">${g.items.length} 个文件 · 合计 ${fmtBytes(g.totalSize)}</span>` +
+        `</div>` +
+        `<span style="color:var(--text-muted);font-variant-numeric:tabular-nums;">冗余空间约 ${fmtBytes(g.reclaimable)}</span>` +
+        `</div>` +
+        `<div class="sim-group-grid">${cards}</div>` +
+        `</div>`
+      );
+    }
+
+    if (root) root.insertAdjacentHTML('beforeend', htmlParts.join(''));
+    simRenderedGroups = nextEnd;
+    const more = $('simLoadMore');
+    if (more) {
+      more.textContent = simRenderedGroups < simGroupsFiltered.length
+        ? `已显示 ${simRenderedGroups} / ${simGroupsFiltered.length} 组 — 向下滚动加载更多`
+        : '';
+    }
+  }
+
+  function exportSimilarityCsv() {
+    const csvEsc = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const lines = [['Group', 'MatchType', 'Similarity', 'FileName', 'FullPath', 'SizeBytes', 'Codec', 'Resolution'].map(csvEsc).join(',')];
+    simGroupsFiltered.forEach((g, gi) => {
+      const mtype = g.type === 'exact' ? 'EXACT' : (g.category === 'video' ? 'VISUAL_VIDEO' : 'VISUAL_PHOTO');
+      for (const it of g.items) {
+        const f = it.file;
+        const res = (f.meta && f.meta.w && f.meta.h) ? `${f.meta.w}x${f.meta.h}` : '';
+        lines.push([
+          gi + 1,
+          mtype,
+          `${g.sim}%`,
+          f.name,
+          buildLocalPath(it.dir, f),
+          f.size,
+          (f.meta && f.meta.codec) || f.ext || '',
+          res,
+        ].map(csvEsc).join(','));
+      }
+    });
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'mediasnap_similar_files.csv';
+    a.click();
+    URL.revokeObjectURL(a.href);
+    toast(`已导出 ${simGroupsFiltered.length} 组相似文件清单 CSV`);
+  }
+
+  if (simEnabled) {
+    const simBtn = $('btnSimilarity');
+    simBtn.style.display = 'inline-flex';
+    simBtn.onclick = () => {
+      if (simOpen) {
+        openDir(currentDirId, false, false);
+      } else {
+        simOpen = true;
+        simBtn.classList.add('active');
+        renderBreadcrumbs();
+        renderSimilarityView(true);
+      }
+    };
+    setTimeout(() => { recomputeSimilarityGroups(); }, 20);
+  }
+
   viewportEl.addEventListener('scroll', () => {
+    if (simOpen) {
+      if (simRenderedGroups < simGroupsFiltered.length && viewportEl.scrollTop + viewportEl.clientHeight >= viewportEl.scrollHeight - 400) {
+        renderSimilarityView(false);
+      }
+      return;
+    }
     if (renderedCount < currentItems.length && viewportEl.scrollTop + viewportEl.clientHeight >= viewportEl.scrollHeight - 400) {
       renderViewport(false);
     }
   });
 
   viewportEl.addEventListener('mousemove', e => {
+    const seqImg = e.target.closest('.seq-scrub-img');
+    if (seqImg) {
+      const it = currentItems[Number(seqImg.dataset.seqItem)];
+      const thumbs = it && it.file && it.file._seqThumbs;
+      if (!thumbs || thumbs.length <= 1) return;
+      const rect = seqImg.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(0.9999, (e.clientX - rect.left) / Math.max(1, rect.width)));
+      const idx = Math.floor(ratio * thumbs.length);
+      if (seqImg.dataset.curIdx !== String(idx)) {
+        seqImg.dataset.curIdx = String(idx);
+        seqImg.src = thumbs[idx];
+      }
+      const fill = seqImg.parentElement.querySelector('.scrub-fill');
+      if (fill) fill.style.width = `${Math.round(ratio * 100)}%`;
+      return;
+    }
     const scrub = e.target.closest('.scrub-canvas');
     if (!scrub) return;
     const frames = Number(scrub.dataset.frames || 1);
@@ -1018,6 +1963,19 @@ window.__MS_CHUNK__ = function(arr) {
   });
 
   viewportEl.addEventListener('click', e => {
+    const simCopy = e.target.closest('[data-sim-copy]');
+    if (simCopy) {
+      e.stopPropagation();
+      const it = simFlatItems[Number(simCopy.dataset.simCopy)];
+      if (it) copyText(buildLocalPath(it.dir, it.file));
+      return;
+    }
+    const simLb = e.target.closest('[data-sim-lb]');
+    if (simLb) {
+      const it = simFlatItems[Number(simLb.dataset.simLb)];
+      if (it) openLightbox(it);
+      return;
+    }
     const sortTh = e.target.closest('th[data-sort]');
     if (sortTh) {
       const col = sortTh.dataset.sort;
@@ -1061,7 +2019,23 @@ window.__MS_CHUNK__ = function(arr) {
     const stripEl = $('lbStrip');
     stripEl.innerHTML = '';
 
-    if (f.thumb && frames > 1) {
+    const seqThumbs = f._seqThumbs && f._seqThumbs.length > 1 ? f._seqThumbs : null;
+    if (seqThumbs) {
+      const setFrame = idx => {
+        previewEl.innerHTML = `<img src="${esc(seqThumbs[idx])}" alt="">`;
+        stripEl.querySelectorAll('.lb-strip-thumb').forEach((el, i) => el.classList.toggle('active', i === idx));
+      };
+      for (let i = 0; i < seqThumbs.length; i++) {
+        const d = document.createElement('div');
+        d.className = 'lb-strip-thumb' + (i === 0 ? ' active' : '');
+        d.style.backgroundImage = `url('${seqThumbs[i]}')`;
+        d.style.backgroundSize = 'cover';
+        d.style.backgroundPosition = 'center';
+        d.onmouseenter = d.onclick = () => setFrame(i);
+        stripEl.appendChild(d);
+      }
+      setFrame(0);
+    } else if (f.thumb && frames > 1) {
       const setFrame = idx => {
         const pct = frames > 1 ? (idx / (frames - 1)) * 100 : 0;
         previewEl.innerHTML = `<div style="width:100%;max-width:600px;aspect-ratio:16/9;border-radius:3px;background:url('${esc(f.thumb)}') ${pct}% 50% / ${frames * 100}% 100% no-repeat;"></div>`;
@@ -1119,8 +2093,20 @@ window.__MS_CHUNK__ = function(arr) {
     $('lbActions').innerHTML =
       `<a class="btn btn-primary" href="${esc(buildHref(it.dir, f))}" target="_blank">打开原文件</a>` +
       `<a class="btn" href="${esc(buildRevealHref(it.dir, f))}">在资源管理器中定位</a>` +
-      `<button class="btn" id="lbCopyPath">复制路径</button>`;
+      `<button class="btn" id="lbCopyPath">复制路径</button>` +
+      (f._dynamicSeq ? `<button class="btn" id="lbUnfoldSeq">展开为单帧查看</button>` : '');
     $('lbCopyPath').onclick = () => copyText(fullPath);
+    const unfoldBtn = $('lbUnfoldSeq');
+    if (unfoldBtn) {
+      unfoldBtn.onclick = () => {
+        $('lbModal').classList.remove('open');
+        foldSequences = false;
+        localStorage.setItem('mediasnap_fold_seq', '0');
+        updateFoldSeqButton();
+        rebuildItems();
+        toast('已展开为单帧显示');
+      };
+    }
   }
   $('lbClose').onclick = () => $('lbModal').classList.remove('open');
   $('lbPrev').onclick = () => { if (lbIndex > 0) { lbIndex--; renderLightbox(); } };
@@ -1131,8 +2117,9 @@ window.__MS_CHUNK__ = function(arr) {
   searchEl.addEventListener('input', () => {
     clearTimeout(searchTimer);
     searchTimer = setTimeout(() => {
+      if (simOpen) { simOpen = false; $('btnSimilarity').classList.remove('active'); }
       searchQuery = searchEl.value.trim();
-      renderTree(); renderBreadcrumbs(); rebuildItems();
+      syncTreeSelection(false, false); renderBreadcrumbs(); rebuildItems();
     }, 180);
   });
   $('searchHelpBtn').onclick = () => alert(
@@ -1142,14 +2129,14 @@ window.__MS_CHUNK__ = function(arr) {
   driveEl.addEventListener('input', () => {
     linkRoot = driveEl.value;
     localStorage.setItem(storageKey, linkRoot);
-    renderViewport(true);
+    if (simOpen) renderSimilarityView(true); else renderViewport(true);
   });
   document.querySelectorAll('.drive-chip').forEach(ch => {
     ch.onclick = () => {
       linkRoot = ch.dataset.drv;
       driveEl.value = linkRoot;
       localStorage.setItem(storageKey, linkRoot);
-      renderViewport(true);
+      if (simOpen) renderSimilarityView(true); else renderViewport(true);
       toast('盘符映射已切换为 ' + linkRoot);
     };
   });

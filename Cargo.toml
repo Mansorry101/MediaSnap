@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/mediasnap-libraw",
+    "crates/mediasnap-r3d",
     "crates/mediasnap-core",
     "crates/mediasnap-cli",
     "src-tauri",

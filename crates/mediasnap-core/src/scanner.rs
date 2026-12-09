@@ -1,6 +1,6 @@
 use crate::config::{ScanConfig, ScanPhase, ScanProgress};
 use crate::model::{DirEntry, FileEntry, MediaKind};
-use crate::sequence::collapse_folder_entries;
+use crate::sequence::prepare_folder_sequences;
 use anyhow::{Context, Result};
 use jwalk::WalkDir;
 use std::collections::HashMap;
@@ -154,8 +154,11 @@ where
                 thumb_frames: 1,
                 meta: None,
                 seq: None,
+                fhash: None,
+                vhash: Vec::new(),
                 abs_path: path,
                 sample_paths: Vec::new(),
+                skip_thumb: false,
             });
             files_scanned += 1;
         }
@@ -192,15 +195,16 @@ where
             rel.rsplit('/').next().unwrap_or(rel).to_string()
         };
         let mut files = pending_files.remove(rel).unwrap_or_default();
-        if config.collapse_sequences {
-            let sample_count = match config.video_preview_mode {
-                crate::config::VideoPreviewMode::SingleFrame => 1,
-                crate::config::VideoPreviewMode::HoverScrub => config.scrub_frames.clamp(2, 5),
-            };
-            files = collapse_folder_entries(files, sample_count);
-        } else {
-            files.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
-        }
+        let sample_count = match config.video_preview_mode {
+            crate::config::VideoPreviewMode::SingleFrame => 1,
+            crate::config::VideoPreviewMode::HoverScrub => config.scrub_frames.clamp(2, 6),
+        };
+        files = prepare_folder_sequences(
+            files,
+            config.collapse_sequences,
+            config.seq_sample_threshold,
+            sample_count,
+        );
 
         let direct_size: u64 = files.iter().map(|f| f.size).sum();
         let direct_files = files.len();

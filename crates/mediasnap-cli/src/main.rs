@@ -1,7 +1,8 @@
 use anyhow::{Context, Result};
 use clap::Parser;
 use mediasnap_core::config::{
-    detect_decoders, ScanConfig, ScanPhase, ThumbStorageMode, VideoPreviewMode,
+    detect_decoders, DiskScheduleMode, R3dDecodeQuality, ScanConfig, ScanPhase, SimilarityMode,
+    ThumbStorageMode, VideoPreviewMode,
 };
 use mediasnap_core::run_snapshot;
 use std::io::Write;
@@ -75,6 +76,22 @@ struct Args {
     /// Disable incremental thumbnail disk cache
     #[arg(long = "no-cache")]
     no_cache: bool,
+
+    /// Content-based duplicate & visual similarity mode: off (default), fast, strict
+    #[arg(long = "similarity", default_value = "off")]
+    similarity: String,
+
+    /// R3D SDK decode resolution tier: fast (1/16), balanced (1/8), high (1/4)
+    #[arg(long = "r3d-quality", default_value = "balanced")]
+    r3d_quality: String,
+
+    /// Disk I/O scheduler: auto (default), hdd (sequential 2 workers), ssd (high concurrency)
+    #[arg(long = "disk", default_value = "auto")]
+    disk: String,
+
+    /// Per-directory continuous numbered image threshold for sampled thumbnail decoding (default 200; 0 = decode all)
+    #[arg(long = "seq-threshold", default_value_t = 200)]
+    seq_threshold: usize,
 
     /// Custom FFmpeg executable path
     #[arg(long = "ffmpeg")]
@@ -220,6 +237,21 @@ fn main() -> Result<()> {
         "single" | "cover" => VideoPreviewMode::SingleFrame,
         _ => VideoPreviewMode::HoverScrub,
     };
+    let similarity_mode = match args.similarity.to_ascii_lowercase().as_str() {
+        "fast" | "on" | "true" => SimilarityMode::Fast,
+        "strict" | "full" => SimilarityMode::Strict,
+        _ => SimilarityMode::Off,
+    };
+    let r3d_quality = match args.r3d_quality.to_ascii_lowercase().as_str() {
+        "fast" | "16" | "1/16" => R3dDecodeQuality::Fast,
+        "high" | "4" | "1/4" => R3dDecodeQuality::High,
+        _ => R3dDecodeQuality::Balanced,
+    };
+    let disk_schedule = match args.disk.to_ascii_lowercase().as_str() {
+        "hdd" | "slow" => DiskScheduleMode::Hdd,
+        "ssd" | "nvme" | "fast" => DiskScheduleMode::Ssd,
+        _ => DiskScheduleMode::Auto,
+    };
 
     let config = ScanConfig {
         root_path,
@@ -238,6 +270,10 @@ fn main() -> Result<()> {
         scrub_frames: args.scrub_frames.clamp(1, 6),
         collapse_sequences: !args.no_collapse_sequences,
         enable_thumb_cache: !args.no_cache,
+        similarity_mode,
+        r3d_quality,
+        disk_schedule,
+        seq_sample_threshold: args.seq_threshold,
         max_workers: None,
         ffmpeg_path: args.ffmpeg,
         ffprobe_path: None,
@@ -264,6 +300,13 @@ fn main() -> Result<()> {
                 print!(
                     "\r[Decode] {}/{} media (cache: {}) — {:.40}   ",
                     p.media_done, p.media_total, p.cache_hits, p.current_item
+                );
+                let _ = std::io::stdout().flush();
+            }
+            ScanPhase::Analyzing => {
+                print!(
+                    "\r[Analyze] {}/{} — {:.44}   ",
+                    p.media_done, p.media_total, p.current_item
                 );
                 let _ = std::io::stdout().flush();
             }

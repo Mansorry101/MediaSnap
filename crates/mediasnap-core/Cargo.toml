@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 mediasnap-libraw = { path = "../mediasnap-libraw" }
+mediasnap-r3d = { path = "../mediasnap-r3d" }
 serde.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true

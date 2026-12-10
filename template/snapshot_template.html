@@ -63,36 +63,38 @@
   --btn-bg-hover: rgba(255, 255, 255, 0.94);
 }
 
+/* Dark Theme D+3: Obsidian Carbon (#0F0F11 / #141417 / #1B1B1E) + Studio Silver (#E2E2E7 / #8E8E93) */
 [data-theme="dark"] {
-  --bg: #161618;
-  --bg-stage: #1C1C1F;
-  --surface: rgba(28, 28, 31, 0.86);
-  --surface-solid: #222226;
-  --surface-2: #18181B;
+  --bg: #0F0F11;
+  --bg-stage: #141417;
+  --surface: rgba(20, 20, 23, 0.92);
+  --surface-solid: #1B1B1E;
+  --surface-2: #141417;
   --hover: rgba(255, 255, 255, 0.06);
-  --active: #2C2C32;
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
-  --text: #E5E5EA;
-  --text-strong: #F5F5F7;
-  --text-dim: #A1A1A6;
-  --text-muted: #7C7C82;
-  --accent: #409CFF;
-  --accent-hover: #5AA8FF;
-  --accent-tint: rgba(64, 156, 255, 0.18);
-  --tree-guide: rgba(255, 255, 255, 0.10);
-  --tree-guide-hover: rgba(255, 255, 255, 0.24);
-  --tree-guide-active: rgba(64, 156, 255, 0.62);
-  --tree-icon: #64A8FF;
-  --tree-icon-open: #64A8FF;
-  --tree-pill-bg: rgba(255, 255, 255, 0.08);
-  --shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
-  --card-shadow: 0 2px 10px rgba(0, 0, 0, 0.28);
-  --card-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.42);
-  --seg-bg-top: rgba(255, 255, 255, 0.10);
-  --seg-bg-bot: rgba(255, 255, 255, 0.05);
-  --btn-bg: rgba(44, 44, 50, 0.78);
-  --btn-bg-hover: rgba(58, 58, 66, 0.92);
+  --active: #25252A;
+  --border: rgba(255, 255, 255, 0.085);
+  --border-strong: rgba(255, 255, 255, 0.15);
+  --text: #E2E2E7;
+  --text-strong: #E2E2E7;
+  --text-dim: #8E8E93;
+  --text-muted: #636368;
+  --accent: #3291FF;
+  --accent-hover: #4AA0FF;
+  --accent-tint: rgba(50, 145, 255, 0.18);
+  --green-soft: rgba(52, 199, 89, 0.16);
+  --tree-guide: rgba(255, 255, 255, 0.09);
+  --tree-guide-hover: rgba(255, 255, 255, 0.22);
+  --tree-guide-active: rgba(50, 145, 255, 0.58);
+  --tree-icon: #5AA8FF;
+  --tree-icon-open: #5AA8FF;
+  --tree-pill-bg: rgba(255, 255, 255, 0.075);
+  --shadow: 0 24px 60px rgba(0, 0, 0, 0.60);
+  --card-shadow: 0 3px 12px rgba(0, 0, 0, 0.34);
+  --card-shadow-hover: 0 12px 28px rgba(0, 0, 0, 0.50);
+  --seg-bg-top: rgba(255, 255, 255, 0.085);
+  --seg-bg-bot: rgba(255, 255, 255, 0.045);
+  --btn-bg: rgba(255, 255, 255, 0.075);
+  --btn-bg-hover: rgba(255, 255, 255, 0.13);
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -255,9 +257,25 @@ svg { display: block; flex-shrink: 0; }
   will-change: transform, width;
 }
 [data-theme="dark"] .lg-seg-thumb {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18) 0%, rgba(255, 255, 255, 0.05) 30%, rgba(255, 255, 255, 0.12) 100%);
-  border-color: rgba(255, 255, 255, 0.22);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0.05) 76%, rgba(255, 255, 255, 0.12) 100%);
+  border-color: rgba(255, 255, 255, 0.19);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.40), inset 0 1px 0.5px rgba(255, 255, 255, 0.24), inset 0 -1px 1.5px rgba(0, 0, 0, 0.32);
 }
+[data-theme="dark"] .lg-seg-thumb::before {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0) 100%);
+}
+[data-theme="dark"] .badge {
+  background: rgba(27, 27, 30, 0.84);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #E2E2E7;
+}
+[data-theme="dark"] .badge.vid { color: #E2E2E7; }
+[data-theme="dark"] .badge.aud { color: #F08BB4; }
+[data-theme="dark"] .badge.r3d { color: #FF7B73; }
+[data-theme="dark"] .badge.pro { color: #C5A3FF; }
+[data-theme="dark"] .badge.seq { color: #6EB4FF; }
+[data-theme="dark"] .badge.raw { color: #5ED97E; }
+[data-theme="dark"] .sim-tag.exact { color: #5ED97E; }
 .lg-seg-thumb::before {
   content: ""; position: absolute; inset: 0.5px 5px auto 5px; height: 22%;
   border-radius: 6px 6px 2px 2px;
@@ -751,7 +769,11 @@ table.file-table tbody tr:hover { background: rgba(50, 145, 255, 0.045); }
         <span class="sim-count-pill" id="simCountPill">0</span>
       </button>
       <button class="btn" id="btnExport">导出</button>
-      <button class="btn" id="btnTheme" title="切换浅色/深色外观">外观</button>
+      <div class="lg-seg" id="themeSeg" data-value="light" title="切换浅色 / 深色外观">
+        <div class="lg-seg-thumb"></div>
+        <button class="lg-seg-btn active" type="button" data-val="light">浅色</button>
+        <button class="lg-seg-btn" type="button" data-val="dark">深色</button>
+      </div>
     </div>
   </header>
 
@@ -933,11 +955,6 @@ window.__MS_CHUNK__ = function(arr) {
 
   const savedTheme = localStorage.getItem('mediasnap_theme_v2') || 'light';
   document.documentElement.setAttribute('data-theme', savedTheme);
-  $('btnTheme').onclick = () => {
-    const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    document.documentElement.setAttribute('data-theme', next);
-    localStorage.setItem('mediasnap_theme_v2', next);
-  };
 
   /* ===== Apple Liquid Glass Micro-Physics & Normal-Map Optics ===== */
   (function initGlassOptics() {
@@ -1758,7 +1775,7 @@ window.__MS_CHUNK__ = function(arr) {
           `<th style="width:18%" data-sort="ext">格式与规格${arrow('ext')}</th>` +
           `<th style="width:96px;text-align:right" data-sort="size">大小${arrow('size')}</th>` +
           `<th style="width:140px" data-sort="mtime">修改时间${arrow('mtime')}</th>` +
-          `<th style="width:148px;text-align:right">操作</th>` +
+          `<th style="width:184px;text-align:right">操作</th>` +
           `</tr></thead><tbody id="tableBody"></tbody></table></div><div class="load-more" id="loadMoreSentinel"></div>`;
       }
     }
@@ -2518,6 +2535,12 @@ window.__MS_CHUNK__ = function(arr) {
     viewMode = val;
     renderViewport(true);
   });
+
+  const themeSegCtrl = mountLgSeg($('themeSeg'), val => {
+    document.documentElement.setAttribute('data-theme', val);
+    localStorage.setItem('mediasnap_theme_v2', val);
+  });
+  themeSegCtrl.selectValue(savedTheme, true);
 
   mountLgSlider($('cardSizeSlider'), val => {
     document.documentElement.style.setProperty('--card-w', val + 'px');

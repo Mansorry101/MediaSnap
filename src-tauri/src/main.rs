@@ -9,7 +9,7 @@ use mediasnap_core::{create_share_zip, run_snapshot};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use tauri::{AppHandle, Emitter, State};
+use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 
 struct AppState {
     cancel_flag: Mutex<Option<Arc<AtomicBool>>>,
@@ -32,6 +32,80 @@ fn settings_path() -> PathBuf {
     let dir = base.join("MediaSnap");
     let _ = std::fs::create_dir_all(&dir);
     dir.join("settings.json")
+}
+
+fn theme_pref_path() -> PathBuf {
+    let mut p = settings_path();
+    p.set_file_name("theme.txt");
+    p
+}
+
+fn load_saved_dark_pref() -> bool {
+    std::fs::read_to_string(theme_pref_path())
+        .map(|s| s.trim().eq_ignore_ascii_case("dark"))
+        .unwrap_or(false)
+}
+
+fn save_dark_pref(dark: bool) {
+    let _ = std::fs::write(theme_pref_path(), if dark { "dark" } else { "light" });
+}
+
+fn apply_native_titlebar_theme(window: &WebviewWindow, dark: bool) {
+    let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+
+    #[cfg(windows)]
+    {
+        if let Ok(hwnd) = window.hwnd() {
+            const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+            const DWMWA_CAPTION_COLOR: u32 = 35;
+            const DWMWA_TEXT_COLOR: u32 = 36;
+
+            #[link(name = "dwmapi")]
+            extern "system" {
+                fn DwmSetWindowAttribute(
+                    hwnd: isize,
+                    dw_attribute: u32,
+                    pv_attribute: *const std::ffi::c_void,
+                    cb_attribute: u32,
+                ) -> i32;
+            }
+
+            let raw_hwnd = hwnd.0 as isize;
+            let use_dark: u32 = if dark { 1 } else { 0 };
+            // Windows COLORREF is 0x00BBGGRR:
+            // Light topbar: #FFFFFF (text #1D1D1F)
+            // Dark D+3 topbar: #141417 (text #E2E2E7)
+            let caption_color: u32 = if dark { 0x0017_1414 } else { 0x00FF_FFFF };
+            let text_color: u32 = if dark { 0x00E7_E2E2 } else { 0x001F_1D1D };
+
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    raw_hwnd,
+                    DWMWA_USE_IMMERSIVE_DARK_MODE,
+                    (&use_dark as *const u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    raw_hwnd,
+                    DWMWA_CAPTION_COLOR,
+                    (&caption_color as *const u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+                let _ = DwmSetWindowAttribute(
+                    raw_hwnd,
+                    DWMWA_TEXT_COLOR,
+                    (&text_color as *const u32).cast(),
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+}
+
+#[tauri::command]
+fn set_window_theme(window: WebviewWindow, dark: bool) {
+    save_dark_pref(dark);
+    apply_native_titlebar_theme(&window, dark);
 }
 
 #[tauri::command]
@@ -191,9 +265,17 @@ fn main() {
         .manage(AppState {
             cancel_flag: Mutex::new(None),
         })
+        .setup(|app| {
+            let dark = load_saved_dark_pref();
+            if let Some(win) = app.get_webview_window("main") {
+                apply_native_titlebar_theme(&win, dark);
+            }
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             load_settings,
             save_settings,
+            set_window_theme,
             check_decoders,
             install_decoder,
             open_decoder_download,

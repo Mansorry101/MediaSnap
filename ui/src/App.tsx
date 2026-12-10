@@ -14,6 +14,8 @@ import {
   Trash2,
   AlertTriangle,
   Download,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import {
   LiquidGlassFilters,
@@ -164,6 +166,13 @@ function fmtEta(sec: number): string {
 
 export default function App() {
   const [tab, setTab] = useState<'main' | 'decoders'>('main');
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    try {
+      return localStorage.getItem('mediasnap_studio_theme') === 'dark' ? 'dark' : 'light';
+    } catch {
+      return 'light';
+    }
+  });
   const [cfg, setCfg] = useState<ScanConfig>(DEFAULT_CONFIG);
   const [decoders, setDecoders] = useState<DecoderStatus | null>(null);
   const [protocolRegistered, setProtocolRegistered] = useState(false);
@@ -273,6 +282,16 @@ export default function App() {
       unlistenLeave.then((f) => f());
     };
   }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      localStorage.setItem('mediasnap_studio_theme', theme);
+    } catch {
+      // ignore
+    }
+    invoke('set_window_theme', { dark: theme === 'dark' }).catch(() => {});
+  }, [theme]);
 
   useEffect(() => {
     if (!loadedRef.current) return;
@@ -506,6 +525,30 @@ export default function App() {
         </div>
 
         <div className="topbar-right">
+          <LiquidSegmented
+            size="sm"
+            value={theme}
+            onChange={(v) => setTheme(v)}
+            options={[
+              {
+                value: 'light',
+                label: (
+                  <>
+                    <Sun size={12} /> 浅色
+                  </>
+                ),
+              },
+              {
+                value: 'dark',
+                label: (
+                  <>
+                    <Moon size={12} /> 深色
+                  </>
+                ),
+              },
+            ]}
+          />
+
           <GlassButton
             size="sm"
             disabled={running}

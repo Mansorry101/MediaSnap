@@ -11,10 +11,10 @@
     "windows": [
       {
         "title": "MediaSnap",
-        "width": 980,
-        "height": 600,
-        "minWidth": 860,
-        "minHeight": 520,
+        "width": 1140,
+        "height": 740,
+        "minWidth": 940,
+        "minHeight": 580,
         "resizable": true,
         "dragDropEnabled": true
       }

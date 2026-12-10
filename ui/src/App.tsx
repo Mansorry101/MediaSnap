@@ -9,14 +9,19 @@ import {
   Square,
   RefreshCw,
   ExternalLink,
-  SlidersHorizontal,
-  Cpu,
   Layers,
   Archive,
   Trash2,
   AlertTriangle,
   Download,
 } from 'lucide-react';
+import {
+  LiquidGlassFilters,
+  LiquidSwitch,
+  LiquidSegmented,
+  LiquidSlider,
+  GlassButton,
+} from './LiquidGlass';
 
 interface ScanConfig {
   root_path: string;
@@ -461,45 +466,48 @@ export default function App() {
               : 0;
 
   const phaseText = (p: ScanProgress | null) => {
-    if (!p) return running ? '准备中' : '就绪';
+    if (!p) return running ? '准备中' : '准备就绪';
     switch (p.phase) {
       case 'scanning': return '扫描目录';
-      case 'decoding': return `解码媒体 (${pct}%)`;
-      case 'analyzing': return `内容查重 (${pct}%)`;
-      case 'generating': return '写入 HTML';
+      case 'decoding': return `正在解码 (${pct}%)`;
+      case 'analyzing': return `相似查重 (${pct}%)`;
+      case 'generating': return '写入快照';
       case 'done': return '已完成';
       case 'cancelled': return '已取消';
     }
   };
 
+  const allowedWidths = [200, 280, 320, 480, 640];
+  const snapWidth = allowedWidths.includes(cfg.thumb_width) ? cfg.thumb_width : 320;
+  const allowedFrames = [2, 3, 4, 5, 6];
+  const snapFrames = allowedFrames.includes(cfg.scrub_frames) ? cfg.scrub_frames : 4;
+
   return (
     <div className="window">
+      <LiquidGlassFilters />
+
       <header className="topbar">
         <div className="topbar-left">
           <div className="app-id">
-            <div className="app-mark"><Layers size={12} strokeWidth={1.8} /></div>
+            <div className="app-mark"><Layers size={16} strokeWidth={2} /></div>
             <span className="app-name">MediaSnap</span>
             <span className="app-ver">v0.1</span>
           </div>
-          <nav className="nav-tabs">
-            <button
-              className={`nav-tab ${tab === 'main' ? 'active' : ''}`}
-              onClick={() => setTab('main')}
-            >
-              <SlidersHorizontal size={13} strokeWidth={1.7} /> 快照配置
-            </button>
-            <button
-              className={`nav-tab ${tab === 'decoders' ? 'active' : ''}`}
-              onClick={() => setTab('decoders')}
-            >
-              <Cpu size={13} strokeWidth={1.7} /> 解码器与系统
-            </button>
-          </nav>
+
+          <LiquidSegmented
+            size="sm"
+            value={tab}
+            onChange={(v) => setTab(v)}
+            options={[
+              { value: 'main', label: '快照配置' },
+              { value: 'decoders', label: '解码器与系统' },
+            ]}
+          />
         </div>
 
         <div className="topbar-right">
-          <button
-            className="btn btn-sm"
+          <GlassButton
+            size="sm"
             disabled={running}
             onClick={() => {
               refreshCacheStats();
@@ -507,67 +515,68 @@ export default function App() {
             }}
             title="清理本地缩略图缓存（不影响任何原始素材文件）"
           >
-            <Trash2 size={12} /> 清理缓存{cacheStats && cacheStats.total_bytes > 0 ? ` (${fmtBytes(cacheStats.total_bytes)})` : ''}
-          </button>
-          <button
-            className="btn btn-sm"
+            <Trash2 size={13} /> 清理缓存{cacheStats && cacheStats.total_bytes > 0 ? ` (${fmtBytes(cacheStats.total_bytes)})` : ''}
+          </GlassButton>
+
+          <GlassButton
+            size="sm"
             onClick={toggleProtocol}
-            title="注册后可在生成的 HTML 中直接点击「定位盘符」打开 Windows 资源管理器高亮文件"
+            title="注册后可在生成的 HTML 中直接点击「定位盘符」打开系统文件管理器高亮文件"
           >
             <span className={`dot ${protocolRegistered ? '' : 'warn'}`} />
             {protocolRegistered ? '定位协议：已启用' : '注册定位协议'}
-          </button>
+          </GlassButton>
         </div>
       </header>
 
       {tab === 'main' ? (
         <div className="workspace">
-          {/* Left: Structured Native Form */}
           <div className={`form-pane ${dragOver ? 'drop-active' : ''}`}>
-            <section className="section">
-              <div className="section-title">
-                <span>目录与输出</span>
-                <span className="hint">可直接拖放文件夹至此窗口</span>
+            {/* Card 1: Directory & Output */}
+            <section className="apple-card">
+              <div className="apple-card-head">
+                <span className="apple-card-title">目录与输出</span>
+                <span className="apple-card-sub">支持直接拖放硬盘或文件夹</span>
               </div>
-              <div className="form-rows">
-                <div className="form-row">
-                  <label className="form-label">源目录</label>
-                  <div className="control-group">
+              <div className="apple-rows">
+                <div className="apple-row">
+                  <span className="apple-label">源目录</span>
+                  <div className="apple-control">
                     <input
                       type="text"
-                      className="input mono"
+                      className="lg-input"
                       placeholder="例如 E:\Shoot_Day01"
                       value={cfg.root_path}
                       onChange={(e) => setCfg({ ...cfg, root_path: e.target.value })}
                     />
-                    <button className="btn" onClick={pickRootFolder} disabled={running}>
+                    <GlassButton size="sm" onClick={pickRootFolder} disabled={running}>
                       <Folder size={13} /> 浏览...
-                    </button>
+                    </GlassButton>
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">输出文件</label>
-                  <div className="control-group">
+                <div className="apple-row">
+                  <span className="apple-label">输出文件</span>
+                  <div className="apple-control">
                     <input
                       type="text"
-                      className="input mono"
+                      className="lg-input"
                       placeholder="snapshot.html"
                       value={cfg.output_html}
                       onChange={(e) => setCfg({ ...cfg, output_html: e.target.value })}
                     />
-                    <button className="btn" onClick={pickOutputFile} disabled={running}>
+                    <GlassButton size="sm" onClick={pickOutputFile} disabled={running}>
                       <FileOutput size={13} /> 另存为...
-                    </button>
+                    </GlassButton>
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">页面标题</label>
-                  <div className="control-group">
+                <div className="apple-row">
+                  <span className="apple-label">页面标题</span>
+                  <div className="apple-control">
                     <input
                       type="text"
-                      className="input"
+                      className="lg-input"
                       placeholder="留空自动使用路径名称"
                       value={cfg.title || ''}
                       onChange={(e) => setCfg({ ...cfg, title: e.target.value })}
@@ -575,20 +584,17 @@ export default function App() {
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">盘符链接</label>
-                  <div className="control-group">
-                    <label className="chk" style={{ marginRight: 6 }}>
-                      <input
-                        type="checkbox"
-                        checked={cfg.link_files}
-                        onChange={(e) => setCfg({ ...cfg, link_files: e.target.checked })}
-                      />
-                      启用
-                    </label>
+                <div className="apple-row">
+                  <span className="apple-label">盘符链接</span>
+                  <div className="apple-control">
+                    <LiquidSwitch
+                      checked={cfg.link_files}
+                      onChange={(v) => setCfg({ ...cfg, link_files: v })}
+                      ariaLabel="启用盘符链接"
+                    />
                     <input
                       type="text"
-                      className="input mono"
+                      className="lg-input"
                       disabled={!cfg.link_files}
                       placeholder="映射根路径，如 E:\ 或 \\NAS\Media\"
                       value={cfg.link_root}
@@ -599,245 +605,207 @@ export default function App() {
               </div>
             </section>
 
-            <section className="section">
-              <div className="section-title">
-                <span>媒体缩略图与预览</span>
-                <label className="chk">
-                  <input
-                    type="checkbox"
+            {/* Card 2: Media Thumbnails & Decoding */}
+            <section className="apple-card">
+              <div className="apple-card-head">
+                <span className="apple-card-title">媒体缩略图与解码</span>
+                <div className="apple-switch-item">
+                  <span className="hint">启用预览与元数据</span>
+                  <LiquidSwitch
                     checked={cfg.enable_thumbnails}
-                    onChange={(e) => setCfg({ ...cfg, enable_thumbnails: e.target.checked })}
+                    onChange={(v) => setCfg({ ...cfg, enable_thumbnails: v })}
+                    ariaLabel="启用缩略图与元数据"
                   />
-                  启用缩略图与元数据
-                </label>
+                </div>
               </div>
 
-              <div className="form-rows" style={{ opacity: cfg.enable_thumbnails ? 1 : 0.45 }}>
-                <div className="form-row">
-                  <label className="form-label">存储方式</label>
-                  <div className="control-inline">
-                    <div className="seg">
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.thumb_storage === 'embedded' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, thumb_storage: 'embedded' })}
-                      >
-                        单文件内嵌 (WebP)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.thumb_storage === 'external_folder' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, thumb_storage: 'external_folder' })}
-                      >
-                        外置目录 (_thumbs/)
-                      </button>
-                    </div>
+              <div className="apple-rows" style={{ opacity: cfg.enable_thumbnails ? 1 : 0.45 }}>
+                <div className="apple-row">
+                  <span className="apple-label">存储方式</span>
+                  <div className="apple-control">
+                    <LiquidSegmented
+                      size="sm"
+                      disabled={!cfg.enable_thumbnails}
+                      value={cfg.thumb_storage}
+                      onChange={(v) => setCfg({ ...cfg, thumb_storage: v })}
+                      options={[
+                        { value: 'embedded', label: '单文件内嵌' },
+                        { value: 'external_folder', label: '外置目录 (_thumbs)' },
+                      ]}
+                    />
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">视频预览</label>
-                  <div className="control-inline">
-                    <div className="seg">
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.video_preview_mode === 'hover_scrub' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, video_preview_mode: 'hover_scrub' })}
-                      >
-                        多帧悬停滑帧
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.video_preview_mode === 'single_frame' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, video_preview_mode: 'single_frame' })}
-                      >
-                        单帧封面
-                      </button>
-                    </div>
-
+                <div className="apple-row">
+                  <span className="apple-label">视频预览</span>
+                  <div className="apple-control">
+                    <LiquidSegmented
+                      size="sm"
+                      disabled={!cfg.enable_thumbnails}
+                      value={cfg.video_preview_mode}
+                      onChange={(v) => setCfg({ ...cfg, video_preview_mode: v })}
+                      options={[
+                        { value: 'hover_scrub', label: '多帧悬停滑帧' },
+                        { value: 'single_frame', label: '单帧封面' },
+                      ]}
+                    />
                     {cfg.video_preview_mode === 'hover_scrub' && (
-                      <div className="control-group">
-                        <span className="hint">抽帧数</span>
-                        <select
-                          className="select"
-                          disabled={!cfg.enable_thumbnails}
-                          value={cfg.scrub_frames}
-                          onChange={(e) => setCfg({ ...cfg, scrub_frames: Number(e.target.value) })}
-                        >
-                          <option value={2}>2 帧</option>
-                          <option value={3}>3 帧</option>
-                          <option value={4}>4 帧</option>
-                          <option value={5}>5 帧</option>
-                          <option value={6}>6 帧</option>
-                        </select>
-                      </div>
+                      <LiquidSegmented
+                        size="sm"
+                        disabled={!cfg.enable_thumbnails}
+                        value={snapFrames}
+                        onChange={(v) => setCfg({ ...cfg, scrub_frames: v })}
+                        options={[
+                          { value: 2, label: '2 帧' },
+                          { value: 3, label: '3 帧' },
+                          { value: 4, label: '4 帧' },
+                          { value: 5, label: '5 帧' },
+                          { value: 6, label: '6 帧' },
+                        ]}
+                      />
                     )}
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">图像规格</label>
-                  <div className="control-inline">
-                    <div className="control-group">
-                      <span className="hint">宽度</span>
-                      <select
-                        className="select"
-                        disabled={!cfg.enable_thumbnails}
-                        value={cfg.thumb_width}
-                        onChange={(e) => setCfg({ ...cfg, thumb_width: Number(e.target.value) })}
-                      >
-                        <option value={200}>200 px（极简）</option>
-                        <option value={280}>280 px（紧凑）</option>
-                        <option value={320}>320 px（标准）</option>
-                        <option value={480}>480 px（高清）</option>
-                        <option value={640}>640 px（大图）</option>
-                      </select>
-                    </div>
-                    <div className="range-wrap">
+                <div className="apple-row">
+                  <span className="apple-label">图像规格</span>
+                  <div className="apple-control" style={{ gap: 14 }}>
+                    <LiquidSegmented
+                      size="sm"
+                      disabled={!cfg.enable_thumbnails}
+                      value={snapWidth}
+                      onChange={(v) => setCfg({ ...cfg, thumb_width: v })}
+                      options={[
+                        { value: 200, label: '200px' },
+                        { value: 280, label: '280px' },
+                        { value: 320, label: '320px' },
+                        { value: 480, label: '480px' },
+                        { value: 640, label: '640px' },
+                      ]}
+                    />
+                    <div className="lg-slider-wrap">
                       <span className="hint">WebP 质量</span>
-                      <input
-                        type="range"
-                        disabled={!cfg.enable_thumbnails}
+                      <LiquidSlider
                         min={45}
                         max={92}
                         value={cfg.thumb_quality}
-                        onChange={(e) => setCfg({ ...cfg, thumb_quality: Number(e.target.value) })}
+                        disabled={!cfg.enable_thumbnails}
+                        width={108}
+                        onChange={(v) => setCfg({ ...cfg, thumb_quality: v })}
                       />
-                      <span className="range-val">{cfg.thumb_quality}%</span>
+                      <span className="lg-slider-val">{cfg.thumb_quality}%</span>
                     </div>
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">R3D 档位</label>
-                  <div className="control-inline">
-                    <div className="seg">
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.r3d_quality === 'fast' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, r3d_quality: 'fast' })}
-                      >
-                        极速 (1/16)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.r3d_quality === 'balanced' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, r3d_quality: 'balanced' })}
-                      >
-                        均衡 (1/8)
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!cfg.enable_thumbnails}
-                        className={`seg-btn ${cfg.r3d_quality === 'high' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, r3d_quality: 'high' })}
-                      >
-                        高清 (1/4)
-                      </button>
-                    </div>
+                <div className="apple-row">
+                  <span className="apple-label">R3D 档位</span>
+                  <div className="apple-control">
+                    <LiquidSegmented
+                      size="sm"
+                      disabled={!cfg.enable_thumbnails}
+                      value={cfg.r3d_quality}
+                      onChange={(v) => setCfg({ ...cfg, r3d_quality: v })}
+                      options={[
+                        { value: 'fast', label: '极速 1/16' },
+                        { value: 'balanced', label: '均衡 1/8' },
+                        { value: 'high', label: '高清 1/4' },
+                      ]}
+                    />
                     <span className="hint">
                       {cfg.r3d_quality === 'fast'
                         ? '最快速度，适合 8K 大盘快速扫图'
                         : cfg.r3d_quality === 'high'
                           ? '最高细节，适合 480–640px 大缩略图'
-                          : '默认推荐，兼顾清晰度与解码速度'}
+                          : '兼顾清晰度与解码速度'}
                     </span>
                   </div>
                 </div>
               </div>
             </section>
 
-            <section className="section">
-              <div className="section-title">
-                <span>扫描与归并规则</span>
+            {/* Card 3: Scanning & Similarity */}
+            <section className="apple-card">
+              <div className="apple-card-head">
+                <span className="apple-card-title">扫描与相似文件检测</span>
+                <span className="apple-card-sub">DNG/TIFF 序列折叠可在 HTML 内随时开关</span>
               </div>
-              <div className="form-rows">
-                <div className="form-row">
-                  <label className="form-label">分片与缓存</label>
-                  <div className="control-inline">
-                    <label className="chk">
-                      <input
-                        type="checkbox"
-                        checked={cfg.collapse_sequences}
-                        onChange={(e) => setCfg({ ...cfg, collapse_sequences: e.target.checked })}
-                      />
-                      归并 R3D 多段分片
-                    </label>
-                    <label className="chk">
-                      <input
-                        type="checkbox"
+              <div className="apple-rows">
+                <div className="apple-row">
+                  <span className="apple-label">分片与缓存</span>
+                  <div className="apple-control" style={{ gap: 18 }}>
+                    <div className="apple-switch-item">
+                      <LiquidSwitch
                         checked={cfg.enable_thumb_cache}
-                        onChange={(e) => setCfg({ ...cfg, enable_thumb_cache: e.target.checked })}
+                        onChange={(v) => setCfg({ ...cfg, enable_thumb_cache: v })}
+                        ariaLabel="启用增量缩略图缓存"
                       />
-                      启用增量缩略图缓存
-                    </label>
-                    <span className="hint">DNG/TIFF 序列折叠可在生成的 HTML 内实时开关</span>
+                      <span>启用缩略图缓存</span>
+                    </div>
+                    <div className="apple-switch-item">
+                      <LiquidSwitch
+                        checked={cfg.collapse_sequences}
+                        onChange={(v) => setCfg({ ...cfg, collapse_sequences: v })}
+                        ariaLabel="归并 R3D 多段分片"
+                      />
+                      <span>归并 R3D 分片</span>
+                    </div>
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">相似检测</label>
-                  <div className="control-inline">
-                    <select
-                      className="select"
+                <div className="apple-row">
+                  <span className="apple-label">相似检测</span>
+                  <div className="apple-control">
+                    <LiquidSegmented
+                      size="sm"
                       value={cfg.similarity_mode}
-                      onChange={(e) =>
-                        setCfg({
-                          ...cfg,
-                          similarity_mode: e.target.value as 'off' | 'fast' | 'strict',
-                        })
-                      }
-                    >
-                      <option value="off">关闭（默认）</option>
-                      <option value="fast">快速内容查重与视觉相似（推荐）</option>
-                      <option value="strict">严格全量校验 + 视觉相似</option>
-                    </select>
+                      onChange={(v) => setCfg({ ...cfg, similarity_mode: v })}
+                      options={[
+                        { value: 'off', label: '关闭' },
+                        { value: 'fast', label: '快速相似' },
+                        { value: 'strict', label: '严格校验' },
+                      ]}
+                    />
                     <span className="hint">
                       {cfg.similarity_mode === 'off'
-                        ? '开启后可在离线 HTML 中跨目录全盘查找重复与相似画面'
+                        ? '默认关闭；开启后可在离线 HTML 中全盘跨目录查重'
                         : cfg.similarity_mode === 'fast'
-                          ? '同大小首/中/尾 BLAKE3 + 照片/RAW/视频多帧视觉指纹'
-                          : '碰撞文件补做全量 BLAKE3 校验 + 多帧视觉指纹（最严谨）'}
+                          ? '同大小首/中/尾 BLAKE3 + 多帧视觉指纹'
+                          : '碰撞文件补做全量 BLAKE3 校验 + 多帧视觉指纹'}
                     </span>
                   </div>
                 </div>
 
-                <div className="form-row">
-                  <label className="form-label">文件属性</label>
-                  <div className="control-inline">
-                    <label className="chk">
-                      <input
-                        type="checkbox"
+                <div className="apple-row">
+                  <span className="apple-label">文件属性</span>
+                  <div className="apple-control" style={{ gap: 18 }}>
+                    <div className="apple-switch-item">
+                      <LiquidSwitch
                         checked={cfg.include_hidden}
-                        onChange={(e) => setCfg({ ...cfg, include_hidden: e.target.checked })}
+                        onChange={(v) => setCfg({ ...cfg, include_hidden: v })}
+                        ariaLabel="包含隐藏文件"
                       />
-                      包含隐藏文件
-                    </label>
-                    <label className="chk">
-                      <input
-                        type="checkbox"
+                      <span>包含隐藏文件</span>
+                    </div>
+                    <div className="apple-switch-item">
+                      <LiquidSwitch
                         checked={cfg.include_system}
-                        onChange={(e) => setCfg({ ...cfg, include_system: e.target.checked })}
+                        onChange={(v) => setCfg({ ...cfg, include_system: v })}
+                        ariaLabel="包含系统文件"
                       />
-                      包含系统文件
-                    </label>
+                      <span>包含系统文件</span>
+                    </div>
                   </div>
                 </div>
               </div>
             </section>
           </div>
 
-          {/* Right: Fixed Telemetry & Preview Inspector */}
+          {/* Right Monitor Rail */}
           <aside className="inspector">
             <div className="insp-head">
               <span>{phaseText(progress)}</span>
-              <span style={{ fontVariantNumeric: 'tabular-nums', color: 'var(--text-muted)' }}>
+              <span style={{ fontVariantNumeric: 'tabular-nums', fontSize: 12.5, fontWeight: 400, color: 'var(--text-secondary)' }}>
                 {(() => {
                   if (!progress) return '0.0s';
                   const sec = progress.elapsed_ms / 1000;
@@ -862,7 +830,7 @@ export default function App() {
                 <div className="prog-track">
                   <div className="prog-fill" style={{ width: `${pct}%` }} />
                 </div>
-                <div className="prog-file" style={{ marginTop: 6 }} title={progress?.current_item || ''}>
+                <div className="prog-file" style={{ marginTop: 7 }} title={progress?.current_item || ''}>
                   {progress?.current_item || '等待开始任务'}
                 </div>
               </div>
@@ -895,52 +863,53 @@ export default function App() {
 
               {summary && (
                 <div className="notice ok">
-                  <div style={{ fontWeight: 600, color: 'var(--text-strong)', marginBottom: 4 }}>
+                  <div style={{ fontWeight: 600, marginBottom: 4 }}>
                     快照已生成（{(summary.elapsed_ms / 1000).toFixed(2)}s）
                   </div>
-                  <div style={{ color: 'var(--text-dim)', wordBreak: 'break-all', marginBottom: 8 }}>
+                  <div style={{ color: 'var(--text-secondary)', wordBreak: 'break-all', marginBottom: 10, fontSize: 12 }}>
                     {fmtBytes(summary.output_bytes)} · 共 {summary.total_files.toLocaleString()} 项（{summary.total_sequences} 序列），数据量 {fmtBytes(summary.total_size)}
                   </div>
                   {summary.auto_spilled && (
-                    <div style={{ color: '#cfb584', fontSize: 11, marginBottom: 8 }}>
+                    <div style={{ color: '#A66000', fontSize: 11.5, marginBottom: 8 }}>
                       缩略图超出单文件上限，已自动转外置目录{summary.share_zip ? '并打包分享 ZIP' : ''}以防浏览器崩溃。
                     </div>
                   )}
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    <button
-                      className="btn btn-sm"
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    <GlassButton
+                      size="sm"
+                      variant="primary"
                       onClick={() => invoke('open_path_in_browser', { path: summary.output_html })}
                     >
                       <ExternalLink size={12} /> 打开快照
-                    </button>
-                    <button
-                      className="btn btn-sm"
+                    </GlassButton>
+                    <GlassButton
+                      size="sm"
                       onClick={() => invoke('reveal_in_explorer', { path: summary.output_html })}
                     >
                       定位 HTML
-                    </button>
+                    </GlassButton>
                     {summary.share_zip ? (
-                      <button
-                        className="btn btn-sm"
+                      <GlassButton
+                        size="sm"
                         onClick={() => invoke('reveal_in_explorer', { path: summary.share_zip! })}
                       >
-                        <Archive size={12} /> 定位分享 ZIP
-                      </button>
+                        <Archive size={12} /> 定位 ZIP
+                      </GlassButton>
                     ) : summary.thumbs_dir ? (
-                      <button
-                        className="btn btn-sm"
+                      <GlassButton
+                        size="sm"
                         disabled={packingZip}
                         onClick={handlePackShareZip}
                       >
-                        <Archive size={12} /> {packingZip ? '正在打包...' : '打包分享 ZIP'}
-                      </button>
+                        <Archive size={12} /> {packingZip ? '正在打包...' : '打包 ZIP'}
+                      </GlassButton>
                     ) : null}
                   </div>
                 </div>
               )}
 
               <div>
-                <div className="section-title" style={{ marginBottom: 6 }}>最近解码预览</div>
+                <div className="hint" style={{ marginBottom: 8, fontWeight: 500 }}>最近解码预览</div>
                 {recentThumbs.length > 0 ? (
                   <div className="preview-grid">
                     {recentThumbs.map((src, i) => (
@@ -963,14 +932,14 @@ export default function App() {
         /* Decoders & System Tab */
         <div className="workspace">
           <div className="form-pane">
-            <section className="section">
-              <div className="section-title">
-                <span>专业格式解码器状态</span>
-                <div style={{ display: 'flex', gap: 6 }}>
+            <section className="apple-card">
+              <div className="apple-card-head">
+                <span className="apple-card-title">专业格式解码引擎</span>
+                <div style={{ display: 'flex', gap: 8 }}>
                   {decoders && (!decoders.ffmpeg_path || !decoders.prores_raw_supported) && (
-                    <button
-                      className="btn btn-sm btn-primary"
-                      style={{ height: 25, padding: '0 10px' }}
+                    <GlassButton
+                      size="sm"
+                      variant="primary"
                       disabled={!!installingDecoder || running}
                       onClick={handleAutoInstallFfmpeg}
                     >
@@ -978,24 +947,24 @@ export default function App() {
                       {installingDecoder === 'ffmpeg'
                         ? '正在自动下载配置...'
                         : decoders.ffmpeg_path
-                          ? '一键升级 FFmpeg (支持 ProRes RAW)'
-                          : '一键下载并配置 FFmpeg'}
-                    </button>
+                          ? '一键升级 FFmpeg'
+                          : '一键下载配置 FFmpeg'}
+                    </GlassButton>
                   )}
-                  <button
-                    className="btn btn-sm"
+                  <GlassButton
+                    size="sm"
                     disabled={!!installingDecoder}
                     onClick={() => refreshDecoders(cfg.ffmpeg_path, cfg.redline_path)}
                   >
                     <RefreshCw size={12} /> 重新检测
-                  </button>
+                  </GlassButton>
                 </div>
               </div>
 
               {decoders && (!decoders.ffmpeg_path || !decoders.prores_raw_supported) && !installingDecoder && (
-                <div className="notice warn" style={{ marginBottom: 10 }}>
+                <div className="notice warn" style={{ margin: '0 18px 12px' }}>
                   {!decoders.ffmpeg_path
-                    ? '当前未检测到 FFmpeg / FFprobe，视频与 ProRes RAW 缩略图将无法解码。点击右上角「一键下载并配置 FFmpeg」即可自动拉取官方静态版本并完成配置（无需管理员权限）。'
+                    ? '当前未检测到 FFmpeg / FFprobe，视频与 ProRes RAW 缩略图将无法解码。点击右上角「一键下载配置 FFmpeg」即可自动拉取官方静态版本并完成配置（无需管理员权限）。'
                     : '当前 FFmpeg 版本暂不支持原生 ProRes RAW 解码，点击「一键升级 FFmpeg」可自动下载并配置最新静态版。'}
                 </div>
               )}
@@ -1013,250 +982,218 @@ export default function App() {
               )}
 
               {decoderNotice && (
-                <div
-                  className={`notice ${decoderNotice.ok ? 'ok' : 'err'}`}
-                  style={{ marginBottom: 10 }}
-                >
+                <div className={`notice ${decoderNotice.ok ? 'ok' : 'err'}`} style={{ margin: '0 18px 12px' }}>
                   {decoderNotice.text}
                 </div>
               )}
 
-              <table className="diag-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: '20%' }}>解码引擎</th>
-                    <th style={{ width: '24%' }}>覆盖格式</th>
-                    <th style={{ width: '15%' }}>状态</th>
-                    <th>路径 / 说明</th>
-                    <th style={{ width: '158px' }}>配置与安装</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>LibRaw 静态内核</td>
-                    <td style={{ color: 'var(--text-dim)' }}>ARW, NEF, CR2, CR3, DNG, CinemaDNG</td>
-                    <td><span className="tag ok">已内置</span></td>
-                    <td style={{ color: 'var(--text-dim)' }}>v{decoders?.libraw_version || '0.22.3'}（内嵌预览 + 半尺寸解拜耳）</td>
-                    <td style={{ color: 'var(--text-muted)' }}>内置无需安装</td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>RED R3D SDK 内核</td>
-                    <td style={{ color: 'var(--text-dim)' }}>RED .R3D (IPP2 + RMD), Nikon N-RAW .NEV</td>
-                    <td>
-                      {decoders?.r3d_sdk_version ? (
-                        <span className="tag ok">原生就绪</span>
-                      ) : (
-                        <span className="tag warn">未加载</span>
-                      )}
-                    </td>
-                    <td style={{ color: 'var(--text-dim)', wordBreak: 'break-all', fontFamily: 'Consolas, monospace', fontSize: 11 }}>
+              <div className="decoder-list">
+                <div className="decoder-item">
+                  <div>
+                    <div className="decoder-name">LibRaw 静态内核</div>
+                    <div className="decoder-fmt">ARW · NEF · CR2 · CR3 · DNG</div>
+                  </div>
+                  <div className="decoder-meta">
+                    <span className="tag ok">已内置</span>
+                    <span className="decoder-path">v{decoders?.libraw_version || '0.22.3'}（内嵌预览 + 半尺寸解拜耳）</span>
+                  </div>
+                  <div className="diag-ops"><span className="hint">开箱即用</span></div>
+                </div>
+
+                <div className="decoder-item">
+                  <div>
+                    <div className="decoder-name">RED R3D SDK</div>
+                    <div className="decoder-fmt">RED .R3D (IPP2) · Nikon .NEV</div>
+                  </div>
+                  <div className="decoder-meta">
+                    {decoders?.r3d_sdk_version ? (
+                      <span className="tag ok">原生就绪</span>
+                    ) : (
+                      <span className="tag warn">回退模式</span>
+                    )}
+                    <span className="decoder-path">
                       {decoders?.r3d_sdk_version
                         ? decoders.r3d_sdk_version.split('[')[0].trim()
-                        : '未找到运行时动态库（REDR3D-x64.dll / REDR3D.dylib），将自动回退到 REDline/代理'}
-                    </td>
-                    <td style={{ color: 'var(--text-muted)' }}>
-                      {decoders?.r3d_sdk_version ? '内置原生' : '缺失动态库'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>FFmpeg / FFprobe</td>
-                    <td style={{ color: 'var(--text-dim)' }}>ProRes RAW, ProRes, MXF, DNxHR, HEVC</td>
-                    <td>
-                      {decoders?.ffmpeg_path ? (
-                        <span className={`tag ${decoders.prores_raw_supported ? 'ok' : 'warn'}`}>
-                          {decoders.prores_raw_supported ? '含 ProRes RAW' : '版本偏旧'}
-                        </span>
-                      ) : (
-                        <span className="tag warn">未安装</span>
-                      )}
-                    </td>
-                    <td style={{ color: 'var(--text-dim)', wordBreak: 'break-all', fontFamily: 'Consolas, monospace', fontSize: 11 }}>
-                      {decoders?.ffmpeg_path || '未检测到，可点击右侧一键自动下载配置'}
-                    </td>
-                    <td>
-                      <div className="diag-ops">
-                        <button
-                          className={`btn btn-sm ${!decoders?.ffmpeg_path || !decoders?.prores_raw_supported ? 'btn-primary' : ''}`}
-                          style={{ height: 25, padding: '0 8px' }}
-                          disabled={!!installingDecoder || running}
-                          onClick={handleAutoInstallFfmpeg}
-                          title="自动从官方源下载静态 FFmpeg & FFprobe 并自动配置路径"
-                        >
-                          <Download size={11} />{' '}
-                          {!decoders?.ffmpeg_path
-                            ? '自动下载'
-                            : !decoders.prores_raw_supported
-                              ? '自动升级'
-                              : '重新下载'}
-                        </button>
-                        <button className="btn btn-sm" disabled={!!installingDecoder} onClick={pickFfmpeg}>
-                          指定...
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>REDline CLI</td>
-                    <td style={{ color: 'var(--text-dim)' }}>RED .R3D 备用命令行通道</td>
-                    <td>
-                      <span className={`tag ${decoders?.redline_path || decoders?.r3d_sdk_version ? 'ok' : 'warn'}`}>
-                        {decoders?.redline_path ? '已就绪' : decoders?.r3d_sdk_version ? 'SDK 接管' : '回退模式'}
+                        : '未加载 REDR3D 运行库，将自动回退到 REDline / 代理 / 系统预览'}
+                    </span>
+                  </div>
+                  <div className="diag-ops">
+                    <span className="hint">{decoders?.r3d_sdk_version ? '内置原生' : '可选扩展'}</span>
+                  </div>
+                </div>
+
+                <div className="decoder-item">
+                  <div>
+                    <div className="decoder-name">FFmpeg / FFprobe</div>
+                    <div className="decoder-fmt">ProRes RAW · HEVC · MXF · DNxHR</div>
+                  </div>
+                  <div className="decoder-meta">
+                    {decoders?.ffmpeg_path ? (
+                      <span className={`tag ${decoders.prores_raw_supported ? 'ok' : 'warn'}`}>
+                        {decoders.prores_raw_supported ? '含 ProRes RAW' : '版本偏旧'}
                       </span>
-                    </td>
-                    <td style={{ color: 'var(--text-dim)', wordBreak: 'break-all', fontSize: 11.5 }}>
+                    ) : (
+                      <span className="tag warn">未安装</span>
+                    )}
+                    <span className="decoder-path">
+                      {decoders?.ffmpeg_path || '未检测到，可点击右侧一键自动下载配置'}
+                    </span>
+                  </div>
+                  <div className="diag-ops">
+                    <GlassButton
+                      size="sm"
+                      variant={!decoders?.ffmpeg_path || !decoders?.prores_raw_supported ? 'primary' : 'default'}
+                      disabled={!!installingDecoder || running}
+                      onClick={handleAutoInstallFfmpeg}
+                    >
+                      <Download size={12} />{' '}
+                      {!decoders?.ffmpeg_path ? '自动下载' : !decoders.prores_raw_supported ? '自动升级' : '重新下载'}
+                    </GlassButton>
+                    <GlassButton size="sm" disabled={!!installingDecoder} onClick={pickFfmpeg}>
+                      指定...
+                    </GlassButton>
+                  </div>
+                </div>
+
+                <div className="decoder-item">
+                  <div>
+                    <div className="decoder-name">REDline CLI</div>
+                    <div className="decoder-fmt">RED .R3D 备用命令行通道</div>
+                  </div>
+                  <div className="decoder-meta">
+                    <span className={`tag ${decoders?.redline_path || decoders?.r3d_sdk_version ? 'ok' : 'warn'}`}>
+                      {decoders?.redline_path ? '已就绪' : decoders?.r3d_sdk_version ? 'SDK 接管' : '回退模式'}
+                    </span>
+                    <span className="decoder-path">
                       {decoders?.redline_path ||
                         (decoders?.r3d_sdk_version
                           ? '已由原生 RED R3D SDK 直接解码，无需额外安装 REDCINE-X PRO'
-                          : '未安装 REDCINE-X 时自动走：伴生代理 → 系统预览 → 纯 Rust 元数据头')}
-                    </td>
-                    <td>
-                      <div className="diag-ops">
-                        {!decoders?.redline_path && (
-                          <button
-                            className="btn btn-sm"
-                            onClick={() =>
-                              handleOpenDecoderDownload(
-                                'redline',
-                                '已打开 RED 官方下载页，安装 REDCINE-X PRO 后点击「重新检测」即可自动识别 REDline。'
-                              )
-                            }
-                            title="前往 RED 官网下载 REDCINE-X PRO（内含 REDline）"
-                          >
-                            <Download size={11} /> 官方下载
-                          </button>
-                        )}
-                        <button className="btn btn-sm" onClick={pickRedline}>指定...</button>
-                      </div>
-                    </td>
-                  </tr>
-                  <tr>
-                    <td style={{ fontWeight: 500, color: 'var(--text-strong)' }}>
+                          : '未安装 REDCINE-X 时自动走：伴生代理 → 系统预览 → 元数据头')}
+                    </span>
+                  </div>
+                  <div className="diag-ops">
+                    {!decoders?.redline_path && (
+                      <GlassButton
+                        size="sm"
+                        onClick={() =>
+                          handleOpenDecoderDownload(
+                            'redline',
+                            '已打开 RED 官方下载页，安装 REDCINE-X PRO 后点击「重新检测」即可自动识别 REDline。',
+                          )
+                        }
+                      >
+                        官方下载
+                      </GlassButton>
+                    )}
+                    <GlassButton size="sm" onClick={pickRedline}>指定...</GlassButton>
+                  </div>
+                </div>
+
+                <div className="decoder-item">
+                  <div>
+                    <div className="decoder-name">
                       {decoders?.windows_shell_available ? 'Windows Shell COM' : 'macOS Quick Look'}
-                    </td>
-                    <td style={{ color: 'var(--text-dim)' }}>BRAW, HEIC, PSD 及系统解码扩展</td>
-                    <td><span className="tag ok">已启用</span></td>
-                    <td style={{ color: 'var(--text-dim)' }}>
+                    </div>
+                    <div className="decoder-fmt">BRAW · HEIC · PSD 系统扩展</div>
+                  </div>
+                  <div className="decoder-meta">
+                    <span className="tag blue">已启用</span>
+                    <span className="decoder-path">
                       {decoders?.windows_shell_available
                         ? 'IShellItemImageFactory 原生回退通道（支持已安装的 BRAW / RAW 扩展）'
                         : 'qlmanage 系统原生缩略图回退通道'}
-                    </td>
-                    <td>
-                      <div className="diag-ops">
-                        <button
-                          className="btn btn-sm"
-                          onClick={() =>
-                            handleOpenDecoderDownload(
-                              'braw',
-                              '已打开 Blackmagic RAW 官方下载页，安装后系统可直接预览 .braw 文件。'
-                            )
-                          }
-                          title="下载官方 Blackmagic RAW Player 以支持 .braw 预览"
-                        >
-                          BRAW 扩展
-                        </button>
-                        {decoders?.windows_shell_available && (
-                          <button
-                            className="btn btn-sm"
-                            onClick={() =>
-                              handleOpenDecoderDownload(
-                                'win_raw',
-                                '已唤起 Microsoft Store「原始图像扩展」安装页面。'
-                              )
-                            }
-                            title="打开 Microsoft Store 安装系统 RAW 图像扩展"
-                          >
-                            系统 RAW
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </section>
-
-            <section className="section">
-              <div className="section-title">
-                <span>性能调度与序列抽样规则</span>
-              </div>
-              <div className="form-rows">
-                <div className="form-row">
-                  <label className="form-label">序列抽样阈值</label>
-                  <div className="control-inline">
-                    <div className="control-group">
-                      <input
-                        type="number"
-                        className="input mono"
-                        style={{ width: 86, flex: 'none' }}
-                        min={0}
-                        max={10000}
-                        step={50}
-                        value={cfg.seq_sample_threshold}
-                        onChange={(e) => {
-                          const v = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
-                          setCfg({ ...cfg, seq_sample_threshold: v });
-                        }}
-                      />
-                      <span className="hint">帧 / 单目录（默认 200；0 = 全部逐张解码）</span>
-                    </div>
-                  </div>
-                </div>
-                <div className="form-row">
-                  <label className="form-label" />
-                  <span className="hint">
-                    同目录连续编号 DNG / TIFF / EXR 少于此数量时逐张生成独立缩略图；达到或超过此数量自动均匀抽样解码以加速大盘扫描。所有文件条目都会保留，可在 HTML 内随时开关「序列折叠」。
-                  </span>
-                </div>
-
-                <div className="form-row" style={{ marginTop: 4 }}>
-                  <label className="form-label">磁盘 I/O 调度</label>
-                  <div className="control-inline">
-                    <div className="seg">
-                      <button
-                        type="button"
-                        className={`seg-btn ${cfg.disk_schedule === 'auto' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, disk_schedule: 'auto' })}
-                      >
-                        自动识别（推荐）
-                      </button>
-                      <button
-                        type="button"
-                        className={`seg-btn ${cfg.disk_schedule === 'hdd' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, disk_schedule: 'hdd' })}
-                      >
-                        机械硬盘 HDD（均衡顺序）
-                      </button>
-                      <button
-                        type="button"
-                        className={`seg-btn ${cfg.disk_schedule === 'ssd' ? 'active' : ''}`}
-                        onClick={() => setCfg({ ...cfg, disk_schedule: 'ssd' })}
-                      >
-                        固态盘 SSD（高并发）
-                      </button>
-                    </div>
-                    <span className="hint">
-                      16TB 机械硬盘建议选自动或 HDD 模式，避免多线程跨目录抢磁头导致掉速
                     </span>
                   </div>
+                  <div className="diag-ops">
+                    <GlassButton
+                      size="sm"
+                      onClick={() =>
+                        handleOpenDecoderDownload(
+                          'braw',
+                          '已打开 Blackmagic RAW 官方下载页，安装后系统可直接预览 .braw 文件。',
+                        )
+                      }
+                    >
+                      BRAW 扩展
+                    </GlassButton>
+                    {decoders?.windows_shell_available && (
+                      <GlassButton
+                        size="sm"
+                        onClick={() =>
+                          handleOpenDecoderDownload(
+                            'win_raw',
+                            '已唤起 Microsoft Store「原始图像扩展」安装页面。',
+                          )
+                        }
+                      >
+                        系统 RAW
+                      </GlassButton>
+                    )}
+                  </div>
                 </div>
               </div>
             </section>
 
-            <section className="section">
-              <div className="section-title">
-                <span>本地缩略图缓存</span>
+            <section className="apple-card">
+              <div className="apple-card-head">
+                <span className="apple-card-title">性能调度与序列抽样</span>
               </div>
-              <div className="form-rows">
-                <div className="form-row">
-                  <label className="form-label">缓存状态</label>
-                  <div className="control-inline">
+              <div className="apple-rows">
+                <div className="apple-row">
+                  <span className="apple-label">序列抽样阈值</span>
+                  <div className="apple-control">
+                    <input
+                      type="number"
+                      className="lg-input"
+                      style={{ width: 96, flex: 'none' }}
+                      min={0}
+                      max={10000}
+                      step={50}
+                      value={cfg.seq_sample_threshold}
+                      onChange={(e) => {
+                        const v = Math.max(0, Math.min(10000, Number(e.target.value) || 0));
+                        setCfg({ ...cfg, seq_sample_threshold: v });
+                      }}
+                    />
+                    <span className="hint">帧 / 单目录（默认 200；0 = 全部逐张解码；所有条目均保留，HTML 内可实时开关序列折叠）</span>
+                  </div>
+                </div>
+
+                <div className="apple-row">
+                  <span className="apple-label">磁盘 I/O 调度</span>
+                  <div className="apple-control">
+                    <LiquidSegmented
+                      size="sm"
+                      value={cfg.disk_schedule}
+                      onChange={(v) => setCfg({ ...cfg, disk_schedule: v })}
+                      options={[
+                        { value: 'auto', label: '自动识别' },
+                        { value: 'hdd', label: '机械盘 HDD' },
+                        { value: 'ssd', label: '固态盘 SSD' },
+                      ]}
+                    />
+                    <span className="hint">大容量机械盘建议选自动或 HDD，避免跨目录抢磁头掉速</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="apple-card">
+              <div className="apple-card-head">
+                <span className="apple-card-title">缓存与系统集成</span>
+              </div>
+              <div className="apple-rows">
+                <div className="apple-row">
+                  <span className="apple-label">缩略图缓存</span>
+                  <div className="apple-control">
                     <span>
                       {cacheStats
                         ? `${cacheStats.file_count.toLocaleString()} 个文件 · 占用 ${fmtBytes(cacheStats.total_bytes)}`
                         : '读取中...'}
                     </span>
-                    <button
-                      className="btn btn-sm btn-danger"
+                    <GlassButton
+                      size="sm"
+                      variant="danger"
                       disabled={running || clearingCache}
                       onClick={() => {
                         refreshCacheStats();
@@ -1264,34 +1201,22 @@ export default function App() {
                       }}
                     >
                       <Trash2 size={12} /> 清理全部缓存
-                    </button>
+                    </GlassButton>
                   </div>
                 </div>
                 {cacheStats && (
-                  <div className="form-row">
-                    <label className="form-label">缓存位置</label>
-                    <span className="hint" style={{ fontFamily: 'Consolas, monospace', wordBreak: 'break-all' }}>
-                      {cacheStats.path}
-                    </span>
+                  <div className="apple-row">
+                    <span className="apple-label">缓存位置</span>
+                    <span className="hint" style={{ wordBreak: 'break-all' }}>{cacheStats.path}</span>
                   </div>
                 )}
-              </div>
-            </section>
-
-            <section className="section">
-              <div className="section-title">
-                <span>本地文件定位协议</span>
-              </div>
-              <div className="form-rows">
-                <div className="form-row">
-                  <label className="form-label">mediasnap://</label>
-                  <div className="control-inline">
-                    <button className="btn" onClick={toggleProtocol}>
+                <div className="apple-row">
+                  <span className="apple-label">mediasnap://</span>
+                  <div className="apple-control">
+                    <GlassButton size="sm" onClick={toggleProtocol}>
                       {protocolRegistered ? '注销协议' : '注册定位协议（当前用户，无需管理员）'}
-                    </button>
-                    <span className="hint">
-                      启用后，在离线 HTML 快照中点击「定位盘符」可直接调起资源管理器高亮选中原文件
-                    </span>
+                    </GlassButton>
+                    <span className="hint">在离线 HTML 快照中点击「定位盘符」可直接调起文件管理器高亮原文件</span>
                   </div>
                 </div>
               </div>
@@ -1302,37 +1227,39 @@ export default function App() {
 
       <footer className="statusbar">
         <div className="status-left">
-          <label className="chk">
-            <input
-              type="checkbox"
+          <div className="apple-switch-item">
+            <LiquidSwitch
               checked={cfg.open_after_generate}
-              onChange={(e) => setCfg({ ...cfg, open_after_generate: e.target.checked })}
+              onChange={(v) => setCfg({ ...cfg, open_after_generate: v })}
+              ariaLabel="生成后自动打开快照"
             />
-            生成后自动打开快照
-          </label>
+            <span style={{ fontSize: 13 }}>生成后自动打开</span>
+          </div>
+
           <button
             className="engine-summary"
+            type="button"
             onClick={() => setTab('decoders')}
             title="点击查看或一键下载配置专业格式解码器"
           >
             <span className={`dot ${decoders?.ffmpeg_path && decoders?.prores_raw_supported ? '' : 'warn'}`} />
             LibRaw {decoders?.libraw_version?.split('-')[0] || '0.22.3'}
             {' · '}
-            R3D SDK {decoders?.r3d_sdk_version ? '9.2 就绪' : (decoders?.redline_path ? 'REDline' : '回退')}
+            R3D SDK {decoders?.r3d_sdk_version ? '9.2 就绪' : decoders?.redline_path ? 'REDline' : '回退'}
             {' · '}
-            FFmpeg {decoders?.ffmpeg_path ? (decoders.prores_raw_supported ? '就绪 (ProRes RAW)' : '需升级') : '缺失（点此自动下载）'}
+            FFmpeg {decoders?.ffmpeg_path ? (decoders.prores_raw_supported ? '就绪 (ProRes RAW)' : '需升级') : '缺失（点此下载）'}
           </button>
         </div>
 
         <div style={{ display: 'flex', gap: 8 }}>
           {running ? (
-            <button className="btn btn-danger" onClick={cancelScan}>
-              <Square size={12} /> 取消
-            </button>
+            <GlassButton size="lg" variant="danger" onClick={cancelScan}>
+              <Square size={13} /> 取消扫描
+            </GlassButton>
           ) : (
-            <button className="btn btn-primary" onClick={startScan}>
-              <Play size={12} /> 开始生成快照
-            </button>
+            <GlassButton size="lg" variant="primary" onClick={startScan}>
+              <Play size={14} fill="currentColor" /> 开始生成快照
+            </GlassButton>
           )}
         </div>
       </footer>
@@ -1342,11 +1269,11 @@ export default function App() {
         <div className="dialog-backdrop" onClick={() => setSpillModal(null)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
             <div className="dialog-head">
-              <Archive size={15} /> 已自动打包为 ZIP 分享包
+              <Archive size={16} /> 已自动打包为分享 ZIP
             </div>
             <div className="dialog-body">
               <div>
-                您选择了「单文件内嵌」，但本次生成的缩略图总体积超过浏览器单文件安全上限（120 MB）。为防止网页打开时内存溢出崩溃，程序已自动将缩略图存放至同级 <code style={{ color: 'var(--text-strong)' }}>_thumbs</code> 文件夹，并已为您打包好可直接分享给别人的 ZIP 文件：
+                您选择了「单文件内嵌」，但本次生成的缩略图总体积超过浏览器单文件安全上限（120 MB）。为防止网页打开时内存溢出崩溃，程序已自动将缩略图存放至同级 <code>_thumbs</code> 文件夹，并打包好可直接发送给对方的 ZIP 文件：
               </div>
               {spillModal.zip && <div className="dialog-path">{spillModal.zip}</div>}
               <div className="hint">
@@ -1354,29 +1281,30 @@ export default function App() {
               </div>
             </div>
             <div className="dialog-foot">
-              <button
-                className="btn"
+              <GlassButton
+                size="sm"
                 onClick={() => {
                   invoke('open_path_in_browser', { path: spillModal.html });
                   setSpillModal(null);
                 }}
               >
                 <ExternalLink size={12} /> 打开快照
-              </button>
+              </GlassButton>
               {spillModal.zip && (
-                <button
-                  className="btn btn-primary"
+                <GlassButton
+                  size="sm"
+                  variant="primary"
                   onClick={() => {
                     invoke('reveal_in_explorer', { path: spillModal.zip! });
                     setSpillModal(null);
                   }}
                 >
                   <Archive size={12} /> 定位分享 ZIP
-                </button>
+                </GlassButton>
               )}
-              <button className="btn" onClick={() => setSpillModal(null)}>
+              <GlassButton size="sm" onClick={() => setSpillModal(null)}>
                 知道了
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>
@@ -1387,12 +1315,10 @@ export default function App() {
         <div className="dialog-backdrop" onClick={() => !clearingCache && setConfirmClearOpen(false)}>
           <div className="dialog" onClick={(e) => e.stopPropagation()}>
             <div className="dialog-head">
-              <AlertTriangle size={15} color="#cfb584" /> 确认清理缩略图缓存
+              <AlertTriangle size={16} color="#FF9F0A" /> 确认清理缩略图缓存
             </div>
             <div className="dialog-body">
-              <div>
-                确定要清空 MediaSnap 的全部本地缩略图缓存吗？
-              </div>
+              <div>确定要清空 MediaSnap 的全部本地缩略图缓存吗？</div>
               {cacheStats && (
                 <div className="dialog-path">
                   当前占用：{fmtBytes(cacheStats.total_bytes)}（{cacheStats.file_count.toLocaleString()} 个缓存文件）
@@ -1405,20 +1331,12 @@ export default function App() {
               </div>
             </div>
             <div className="dialog-foot">
-              <button
-                className="btn"
-                disabled={clearingCache}
-                onClick={() => setConfirmClearOpen(false)}
-              >
+              <GlassButton size="sm" disabled={clearingCache} onClick={() => setConfirmClearOpen(false)}>
                 取消
-              </button>
-              <button
-                className="btn btn-danger"
-                disabled={clearingCache}
-                onClick={handleConfirmClearCache}
-              >
+              </GlassButton>
+              <GlassButton size="sm" variant="danger" disabled={clearingCache} onClick={handleConfirmClearCache}>
                 <Trash2 size={12} /> {clearingCache ? '正在清理...' : '确认清理缓存'}
-              </button>
+              </GlassButton>
             </div>
           </div>
         </div>

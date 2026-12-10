@@ -108,6 +108,36 @@
   --prog-track: rgba(255, 255, 255, 0.09);
 }
 
+/* Smooth Crossfade Theme Transition (View Transitions API + CSS Fallback) */
+@keyframes ms-theme-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+::view-transition-old(root) {
+  animation: none;
+  z-index: 1;
+}
+::view-transition-new(root) {
+  animation: ms-theme-fade-in 380ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  z-index: 2;
+}
+html.theme-transitioning,
+html.theme-transitioning *,
+html.theme-transitioning *::before,
+html.theme-transitioning *::after {
+  transition:
+    background-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 360ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 360ms cubic-bezier(0.22, 1, 0.36, 1) !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 1ms !important;
+  }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root {
   margin: 0; padding: 0; height: 100%; overflow: hidden;
@@ -493,7 +523,7 @@ input[type="text"], input[type="number"] { user-select: text; -webkit-user-selec
   will-change: transform, width, height;
 }
 
-/* 4. Crystal Liquid Glass Slider */
+/* 4. Crystal Liquid Glass Slider (Pearl Capsule at Rest -> Refined Optical Glass Lens on Drag) */
 .lg-slider-wrap { display: inline-flex; align-items: center; gap: 10px; height: var(--h-sm); }
 .lg-slider {
   position: relative; height: 32px; display: flex; align-items: center;
@@ -501,48 +531,102 @@ input[type="text"], input[type="number"] { user-select: text; -webkit-user-selec
 }
 .lg-slider.disabled { opacity: 0.45; pointer-events: none; }
 .lg-slider-rail {
-  position: relative; width: 100%; height: 7px; border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, rgba(29, 29, 31, 0.14) 0%, rgba(29, 29, 31, 0.08) 100%);
-  box-shadow: inset 0 1px 2.5px rgba(29, 29, 31, 0.14), 0 1px 0 rgba(255, 255, 255, 0.85);
+  position: relative; width: 100%; height: 6px; border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, rgba(29, 29, 31, 0.13) 0%, rgba(29, 29, 31, 0.08) 100%);
+  box-shadow: inset 0 1px 2px rgba(29, 29, 31, 0.12), 0 0.5px 0 rgba(255, 255, 255, 0.85);
   overflow: hidden;
 }
 [data-theme="dark"] .lg-slider-rail {
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+  background: rgba(255, 255, 255, 0.13);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.40);
 }
 .lg-slider-fill {
   position: absolute; left: 0; top: 0; bottom: 0; border-radius: var(--radius-pill);
-  background: linear-gradient(180deg, #439BFF 0%, #2684FA 100%);
+  background: linear-gradient(180deg, #479EFF 0%, #2684FA 100%);
 }
 .lg-slider-thumb {
-  position: absolute; top: 50%; left: 50%; width: 28px; height: 20px;
+  --lift: 0;
+  position: absolute; top: 50%; left: 50%; width: 28px; height: 18px;
   border-radius: var(--radius-pill); transform: translate(-50%, -50%);
-  background: radial-gradient(
-    118% 112% at 32% 20%,
-    rgba(255, 255, 255, 0.50) 0%,
-    rgba(255, 255, 255, 0.10) 46%,
-    rgba(255, 255, 255, 0.22) 82%,
-    rgba(255, 255, 255, 0.72) 100%
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 36%,
+    rgba(255, 255, 255, 0.02) 68%,
+    rgba(255, 255, 255, 0.18) 100%
   );
-  backdrop-filter: url(#lg-pill-refract) saturate(155%) contrast(1.07);
-  -webkit-backdrop-filter: blur(0.6px) saturate(155%) contrast(1.07);
-  border: 1.15px solid rgba(255, 255, 255, 0.94);
+  backdrop-filter: url(#lg-pill-refract) saturate(142%) brightness(1.03);
+  -webkit-backdrop-filter: blur(0.5px) saturate(142%) brightness(1.03);
+  border: 0.75px solid rgba(255, 255, 255, 0.84);
   box-shadow:
-    0 6px 16px rgba(29, 29, 31, 0.16),
-    0 1.5px 4px rgba(29, 29, 31, 0.10),
-    0 0 0 0.5px rgba(29, 29, 31, 0.09),
-    inset 0 1.8px 1.8px rgba(255, 255, 255, 0.98),
-    inset 0 -1.8px 2.8px rgba(29, 29, 31, 0.15);
+    0 3px 10px rgba(29, 29, 31, 0.14),
+    0 1px 2.5px rgba(29, 29, 31, 0.08),
+    0 0 0 0.5px rgba(29, 29, 31, 0.07),
+    inset 0 1px 0.75px rgba(255, 255, 255, 0.94),
+    inset 0 -1px 1.25px rgba(29, 29, 31, 0.10),
+    inset 1.2px 0 1.2px rgba(255, 255, 255, 0.50),
+    inset -1.2px 0 1.2px rgba(255, 255, 255, 0.50);
   pointer-events: none;
   will-change: transform, width, height;
 }
-.lg-slider-thumb::before {
-  content: ""; position: absolute; inset: 1.5px 5px auto 5px; height: 40%;
-  border-radius: 999px; background: linear-gradient(180deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0));
+[data-theme="dark"] .lg-slider-thumb {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.14) 0%,
+    rgba(255, 255, 255, 0.025) 34%,
+    rgba(255, 255, 255, 0.01) 70%,
+    rgba(255, 255, 255, 0.09) 100%
+  );
+  backdrop-filter: url(#lg-pill-refract) saturate(135%) brightness(1.05);
+  -webkit-backdrop-filter: blur(0.5px) saturate(135%) brightness(1.05);
+  border: 0.75px solid rgba(255, 255, 255, 0.28);
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.52),
+    0 1px 3px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.36),
+    inset 0 -1px 1.25px rgba(255, 255, 255, 0.12),
+    inset 1.2px 0 1.2px rgba(255, 255, 255, 0.15),
+    inset -1.2px 0 1.2px rgba(255, 255, 255, 0.15);
 }
+/* Resting pearl-ceramic core smoothly dissolves into crystal optical glass while dragging */
+.lg-slider-thumb::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(180deg, #FFFFFF 0%, #F4F5F8 100%);
+  box-shadow: inset 0 1px 0 #FFFFFF;
+  opacity: calc(1 - var(--lift, 0));
+  pointer-events: none;
+}
+[data-theme="dark"] .lg-slider-thumb::before {
+  background: linear-gradient(180deg, #ECECF1 0%, #D5D5DD 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85);
+}
+/* Full-contour hairline Fresnel sheen revealed subtly when expanded into clear glass */
 .lg-slider-thumb::after {
-  content: ""; position: absolute; inset: auto 6px 1.5px 6px; height: 22%;
-  border-radius: 999px; background: linear-gradient(0deg, rgba(255, 255, 255, 0.80), rgba(255, 255, 255, 0));
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.34) 0%,
+    rgba(255, 255, 255, 0) 36%,
+    rgba(255, 255, 255, 0) 74%,
+    rgba(255, 255, 255, 0.20) 100%
+  );
+  opacity: var(--lift, 0);
+  pointer-events: none;
+}
+[data-theme="dark"] .lg-slider-thumb::after {
+  background: linear-gradient(
+    158deg,
+    rgba(255, 255, 255, 0.20) 0%,
+    rgba(255, 255, 255, 0) 34%,
+    rgba(255, 255, 255, 0) 76%,
+    rgba(255, 255, 255, 0.10) 100%
+  );
 }
 .lg-slider-val {
   min-width: 38px; font-size: 13px; font-weight: 500; color: var(--text);

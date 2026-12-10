@@ -8,7 +8,11 @@ use mediasnap_core::media::thumb::ThumbCache;
 use mediasnap_core::{create_share_zip, run_snapshot};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(windows)]
+use std::sync::atomic::AtomicU64;
 use std::sync::{Arc, Mutex};
+#[cfg(windows)]
+use std::sync::OnceLock;
 use tauri::{AppHandle, Emitter, Manager, State, Theme, WebviewWindow};
 
 struct AppState {
@@ -50,62 +54,137 @@ fn save_dark_pref(dark: bool) {
     let _ = std::fs::write(theme_pref_path(), if dark { "dark" } else { "light" });
 }
 
-fn apply_native_titlebar_theme(window: &WebviewWindow, dark: bool) {
-    let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+#[cfg(windows)]
+static TITLEBAR_ANIM_GEN: AtomicU64 = AtomicU64::new(0);
+
+#[cfg(windows)]
+fn titlebar_progress_store() -> &'static Mutex<f32> {
+    static STORE: OnceLock<Mutex<f32>> = OnceLock::new();
+    STORE.get_or_init(|| Mutex::new(0.0))
+}
+
+#[cfg(windows)]
+fn dwm_set_titlebar_colors(raw_hwnd: isize, t: f32, dark_chrome: bool) {
+    const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
+    const DWMWA_CAPTION_COLOR: u32 = 35;
+    const DWMWA_TEXT_COLOR: u32 = 36;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: isize,
+            dw_attribute: u32,
+            pv_attribute: *const std::ffi::c_void,
+            cb_attribute: u32,
+        ) -> i32;
+    }
+
+    let k = t.clamp(0.0, 1.0);
+    let lerp = |a: f32, b: f32| -> u32 { (a + (b - a) * k).round().clamp(0.0, 255.0) as u32 };
+
+    // Light #FFFFFF (255,255,255) <-> Dark D+3 #141417 (20,20,23)
+    let cr = lerp(255.0, 20.0);
+    let cg = lerp(255.0, 20.0);
+    let cb = lerp(255.0, 23.0);
+    let caption_color: u32 = (cb << 16) | (cg << 8) | cr;
+
+    // Light text #1D1D1F (29,29,31) <-> Dark text #E2E2E7 (226,226,231)
+    let tr = lerp(29.0, 226.0);
+    let tg = lerp(29.0, 226.0);
+    let tb = lerp(31.0, 231.0);
+    let text_color: u32 = (tb << 16) | (tg << 8) | tr;
+
+    let use_dark: u32 = if dark_chrome { 1 } else { 0 };
+    unsafe {
+        let _ = DwmSetWindowAttribute(
+            raw_hwnd,
+            DWMWA_USE_IMMERSIVE_DARK_MODE,
+            (&use_dark as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            raw_hwnd,
+            DWMWA_CAPTION_COLOR,
+            (&caption_color as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+        let _ = DwmSetWindowAttribute(
+            raw_hwnd,
+            DWMWA_TEXT_COLOR,
+            (&text_color as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+        );
+    }
+}
+
+fn apply_native_titlebar_theme(window: &WebviewWindow, dark: bool, animate: bool) {
+    #[cfg(not(windows))]
+    {
+        let _ = animate;
+        let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+    }
 
     #[cfg(windows)]
     {
-        if let Ok(hwnd) = window.hwnd() {
-            const DWMWA_USE_IMMERSIVE_DARK_MODE: u32 = 20;
-            const DWMWA_CAPTION_COLOR: u32 = 35;
-            const DWMWA_TEXT_COLOR: u32 = 36;
+        let target: f32 = if dark { 1.0 } else { 0.0 };
+        let gen = TITLEBAR_ANIM_GEN.fetch_add(1, Ordering::SeqCst) + 1;
 
-            #[link(name = "dwmapi")]
-            extern "system" {
-                fn DwmSetWindowAttribute(
-                    hwnd: isize,
-                    dw_attribute: u32,
-                    pv_attribute: *const std::ffi::c_void,
-                    cb_attribute: u32,
-                ) -> i32;
+        let Ok(hwnd) = window.hwnd() else {
+            let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+            return;
+        };
+        let raw_hwnd = hwnd.0 as isize;
+
+        let start = titlebar_progress_store()
+            .lock()
+            .map(|g| *g)
+            .unwrap_or(target);
+
+        if !animate || (start - target).abs() < 0.001 {
+            let _ = window.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+            dwm_set_titlebar_colors(raw_hwnd, target, dark);
+            if let Ok(mut g) = titlebar_progress_store().lock() {
+                *g = target;
             }
-
-            let raw_hwnd = hwnd.0 as isize;
-            let use_dark: u32 = if dark { 1 } else { 0 };
-            // Windows COLORREF is 0x00BBGGRR:
-            // Light topbar: #FFFFFF (text #1D1D1F)
-            // Dark D+3 topbar: #141417 (text #E2E2E7)
-            let caption_color: u32 = if dark { 0x0017_1414 } else { 0x00FF_FFFF };
-            let text_color: u32 = if dark { 0x00E7_E2E2 } else { 0x001F_1D1D };
-
-            unsafe {
-                let _ = DwmSetWindowAttribute(
-                    raw_hwnd,
-                    DWMWA_USE_IMMERSIVE_DARK_MODE,
-                    (&use_dark as *const u32).cast(),
-                    std::mem::size_of::<u32>() as u32,
-                );
-                let _ = DwmSetWindowAttribute(
-                    raw_hwnd,
-                    DWMWA_CAPTION_COLOR,
-                    (&caption_color as *const u32).cast(),
-                    std::mem::size_of::<u32>() as u32,
-                );
-                let _ = DwmSetWindowAttribute(
-                    raw_hwnd,
-                    DWMWA_TEXT_COLOR,
-                    (&text_color as *const u32).cast(),
-                    std::mem::size_of::<u32>() as u32,
-                );
-            }
+            return;
         }
+
+        let win_clone = window.clone();
+        std::thread::spawn(move || {
+            let steps: u32 = 24;
+            let step_dur = std::time::Duration::from_millis(15);
+            for i in 1..=steps {
+                if TITLEBAR_ANIM_GEN.load(Ordering::SeqCst) != gen {
+                    return;
+                }
+                let u = (i as f32) / (steps as f32);
+                // Smooth cubic ease-out matching WebView 380ms cubic-bezier(0.22, 1, 0.36, 1)
+                let eased = 1.0 - (1.0 - u).powi(3);
+                let cur = start + (target - start) * eased;
+                let dark_chrome = cur >= 0.5;
+                dwm_set_titlebar_colors(raw_hwnd, cur, dark_chrome);
+                if let Ok(mut g) = titlebar_progress_store().lock() {
+                    *g = cur;
+                }
+                if i < steps {
+                    std::thread::sleep(step_dur);
+                }
+            }
+            if TITLEBAR_ANIM_GEN.load(Ordering::SeqCst) == gen {
+                let _ = win_clone.set_theme(Some(if dark { Theme::Dark } else { Theme::Light }));
+                dwm_set_titlebar_colors(raw_hwnd, target, dark);
+                if let Ok(mut g) = titlebar_progress_store().lock() {
+                    *g = target;
+                }
+            }
+        });
     }
 }
 
 #[tauri::command]
-fn set_window_theme(window: WebviewWindow, dark: bool) {
+fn set_window_theme(window: WebviewWindow, dark: bool, animate: Option<bool>) {
     save_dark_pref(dark);
-    apply_native_titlebar_theme(&window, dark);
+    apply_native_titlebar_theme(&window, dark, animate.unwrap_or(false));
 }
 
 #[tauri::command]
@@ -268,7 +347,7 @@ fn main() {
         .setup(|app| {
             let dark = load_saved_dark_pref();
             if let Some(win) = app.get_webview_window("main") {
-                apply_native_titlebar_theme(&win, dark);
+                apply_native_titlebar_theme(&win, dark, false);
             }
             Ok(())
         })

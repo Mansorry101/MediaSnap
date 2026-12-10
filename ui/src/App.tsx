@@ -1,4 +1,5 @@
 import { useEffect, useState, useRef } from 'react';
+import { flushSync } from 'react-dom';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { open, save } from '@tauri-apps/plugin-dialog';
@@ -283,6 +284,41 @@ export default function App() {
     };
   }, []);
 
+  const themeInitRef = useRef(false);
+  const themeFallbackTimerRef = useRef<number | null>(null);
+
+  const applyThemeChange = (next: 'light' | 'dark') => {
+    if (next === theme) return;
+    const commit = () => {
+      document.documentElement.setAttribute('data-theme', next);
+      flushSync(() => setTheme(next));
+    };
+
+    const docAny = document as Document & {
+      startViewTransition?: (cb: () => void) => { finished: Promise<void> };
+    };
+    const reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+    if (!reducedMotion && typeof docAny.startViewTransition === 'function') {
+      try {
+        docAny.startViewTransition(commit);
+      } catch {
+        commit();
+      }
+    } else {
+      if (!reducedMotion) {
+        document.documentElement.classList.add('theme-transitioning');
+        if (themeFallbackTimerRef.current) window.clearTimeout(themeFallbackTimerRef.current);
+        themeFallbackTimerRef.current = window.setTimeout(() => {
+          document.documentElement.classList.remove('theme-transitioning');
+        }, 420);
+      }
+      commit();
+    }
+  };
+
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
     try {
@@ -290,7 +326,9 @@ export default function App() {
     } catch {
       // ignore
     }
-    invoke('set_window_theme', { dark: theme === 'dark' }).catch(() => {});
+    const animate = themeInitRef.current;
+    themeInitRef.current = true;
+    invoke('set_window_theme', { dark: theme === 'dark', animate }).catch(() => {});
   }, [theme]);
 
   useEffect(() => {
@@ -528,7 +566,7 @@ export default function App() {
           <LiquidSegmented
             size="sm"
             value={theme}
-            onChange={(v) => setTheme(v)}
+            onChange={(v) => applyThemeChange(v)}
             options={[
               {
                 value: 'light',

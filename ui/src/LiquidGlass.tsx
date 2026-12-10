@@ -135,7 +135,7 @@ export function LiquidGlassFilters() {
       segMapRef.current.setAttribute('href', buildNormalMapURI(160, 52, 16, 6.0, 2.2));
     }
     if (pillMapRef.current) {
-      pillMapRef.current.setAttribute('href', buildNormalMapURI(120, 48, 24, 11.0, 1.8));
+      pillMapRef.current.setAttribute('href', buildNormalMapURI(160, 64, 32, 11.5, 2.2));
     }
   }, []);
 
@@ -148,7 +148,7 @@ export function LiquidGlassFilters() {
         </filter>
         <filter id="lg-pill-refract" x="-4%" y="-4%" width="108%" height="108%" colorInterpolationFilters="sRGB">
           <feImage ref={pillMapRef} result="normalMap" preserveAspectRatio="none" />
-          <feDisplacementMap in="SourceGraphic" in2="normalMap" scale="8" xChannelSelector="R" yChannelSelector="G" />
+          <feDisplacementMap in="SourceGraphic" in2="normalMap" scale="6.5" xChannelSelector="R" yChannelSelector="G" />
         </filter>
       </defs>
     </svg>
@@ -655,12 +655,13 @@ export function LiquidSlider({ min, max, value, onChange, disabled = false, widt
     const st = stRef.current;
     const p = Math.max(0, Math.min(1, (st.val - min) / (max - min)));
     fill.style.width = `${(p * 100).toFixed(2)}%`;
-    const lift = Math.max(0, st.pressSpring.value);
-    const w = 28 + lift * 12;
-    const h = 20 + lift * 10;
+    const lift = Math.max(0, Math.min(1, st.pressSpring.value));
+    const w = 28 + lift * 8;
+    const h = 18 + lift * 5;
     thumb.style.left = `${(p * 100).toFixed(2)}%`;
     thumb.style.width = `${w.toFixed(1)}px`;
     thumb.style.height = `${h.toFixed(1)}px`;
+    thumb.style.setProperty('--lift', lift.toFixed(3));
   };
 
   const tickRef = useRef<AnimatorFn>((dt: number) => {

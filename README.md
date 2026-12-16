@@ -1,10 +1,10 @@
 # MediaSnap Studio
 
-高性能专业影视与摄影素材盘 HTML 目录快照工具（Snap2HTML 全面升级版）。
+硬盘内容速览工具。
 
-## 核心产物（绿色便携，双击即用）
+## 核心产物
 
-- `dist/MediaSnap-Studio.exe`（~15 MB）：现代影视后期暗黑风 Tauri v2 桌面端，支持拖拽文件夹、解码器自检、实时缩略图预览墙、自动保存配置、一键注册 `mediasnap://` 资源管理器定位协议。
+- `dist/MediaSnap-Studio.exe`（~15 MB）：支持拖拽文件夹、解码器自检、实时缩略图预览墙、自动保存配置、一键注册 `mediasnap://` 资源管理器定位协议。
 - `dist/mediasnap.exe`（~6.2 MB）：独立命令行版，100% 兼容原版 Snap2HTML 参数格式并新增媒体缩略图选项。
 
 ## 核心能力

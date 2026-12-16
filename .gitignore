@@ -3,7 +3,9 @@
 **/target/
 
 # Portable release output
-/dist/
+/dist/*
+!/dist/*.exe
+!/dist/*.dmg
 /dist-macos/
 
 # Vendored third-party sources (cloned in CI / setup)

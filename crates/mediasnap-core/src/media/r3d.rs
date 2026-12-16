@@ -1,13 +1,20 @@
-use crate::config::{create_no_window_command, R3dDecodeQuality, VideoPreviewMode};
+use crate::config::{create_no_window_command, run_command_output, R3dDecodeQuality, VideoPreviewMode};
 use crate::media::thumb::{resize_for_thumb, stitch_scrub_strip};
-use crate::media::video::decode_video_thumbnail;
-use crate::media::win_shell::extract_shell_thumbnail;
+use crate::media::video::decode_video_thumbnail_cancellable;
+use crate::media::win_shell::extract_shell_thumbnail_cancellable;
 use crate::model::MediaMeta;
 use anyhow::Result;
 use image::{DynamicImage, RgbImage};
 use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+#[inline]
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false)
+}
 
 /// Parse basic REDCODE R3D header metadata directly in pure Rust (zero external dependency).
 /// R3D files start with an atom header containing `RED1` or `RED2`, followed by resolution & fps fields.
@@ -107,7 +114,11 @@ fn decode_via_redline(
     thumb_width: u32,
     preview_mode: VideoPreviewMode,
     scrub_frames: u8,
+    cancel: Option<&AtomicBool>,
 ) -> Option<(DynamicImage, u8)> {
+    if is_cancelled(cancel) {
+        return None;
+    }
     let unique = blake3::hash(r3d_path.to_string_lossy().as_bytes()).to_hex();
     let tmp_dir = std::env::temp_dir().join(format!("mediasnap_r3d_{}", &unique[..16]));
     let _ = std::fs::create_dir_all(&tmp_dir);
@@ -124,35 +135,38 @@ fn decode_via_redline(
 
     let mut images = Vec::new();
     for (idx, frame_idx) in frames_to_grab.iter().enumerate() {
+        if is_cancelled(cancel) {
+            break;
+        }
         let out_prefix = format!("f{}", idx);
-        let status = create_no_window_command(redline)
-            .args([
-                "--i",
-                &r3d_path.to_string_lossy(),
-                "--format",
-                "3", // JPEG
-                "--useRMD",
-                "1",
-                "--outDir",
-                &tmp_dir.to_string_lossy(),
-                "--o",
-                &out_prefix,
-                "--start",
-                &frame_idx.to_string(),
-                "--end",
-                &frame_idx.to_string(),
-                "--resizeX",
-                &thumb_width.to_string(),
-                "--resizeY",
-                &thumb_width.to_string(),
-                "--fit",
-                "3", // Fit inside box keeping aspect ratio
-                "-q",
-                "2", // Half/quarter fast decode for thumbnails
-            ])
-            .output();
+        let mut cmd = create_no_window_command(redline);
+        cmd.args([
+            "--i",
+            &r3d_path.to_string_lossy(),
+            "--format",
+            "3", // JPEG
+            "--useRMD",
+            "1",
+            "--outDir",
+            &tmp_dir.to_string_lossy(),
+            "--o",
+            &out_prefix,
+            "--start",
+            &frame_idx.to_string(),
+            "--end",
+            &frame_idx.to_string(),
+            "--resizeX",
+            &thumb_width.to_string(),
+            "--resizeY",
+            &thumb_width.to_string(),
+            "--fit",
+            "3", // Fit inside box keeping aspect ratio
+            "-q",
+            "2", // Half/quarter fast decode for thumbnails
+        ]);
+        let status = run_command_output(&mut cmd, Duration::from_secs(20), cancel, false);
 
-        if let Ok(o) = status {
+        if let Some(o) = status {
             if o.status.success() {
                 if let Ok(read_dir) = std::fs::read_dir(&tmp_dir) {
                     for f in read_dir.flatten() {
@@ -294,6 +308,30 @@ pub fn decode_r3d_thumbnail(
     scrub_frames: u8,
     r3d_quality: R3dDecodeQuality,
 ) -> Result<(Option<DynamicImage>, u8, MediaMeta)> {
+    decode_r3d_thumbnail_cancellable(
+        path,
+        redline,
+        ffmpeg,
+        ffprobe,
+        thumb_width,
+        preview_mode,
+        scrub_frames,
+        r3d_quality,
+        None,
+    )
+}
+
+pub(crate) fn decode_r3d_thumbnail_cancellable(
+    path: &Path,
+    redline: Option<&Path>,
+    ffmpeg: Option<&Path>,
+    ffprobe: Option<&Path>,
+    thumb_width: u32,
+    preview_mode: VideoPreviewMode,
+    scrub_frames: u8,
+    r3d_quality: R3dDecodeQuality,
+    cancel: Option<&AtomicBool>,
+) -> Result<(Option<DynamicImage>, u8, MediaMeta)> {
     // Tier 1: Native RED R3D SDK v9.2
     if let Some((img_opt, n, sdk_meta)) =
         decode_via_r3d_sdk(path, thumb_width, preview_mode, scrub_frames, r3d_quality)
@@ -305,20 +343,34 @@ pub fn decode_r3d_thumbnail(
 
     let mut meta = parse_r3d_header(path);
 
+    if is_cancelled(cancel) {
+        return Ok((None, 1, meta));
+    }
+
     // Tier 2: Official REDline CLI
     if let Some(rl) = redline {
         if let Some((img, n)) =
-            decode_via_redline(path, rl, thumb_width, preview_mode, scrub_frames)
+            decode_via_redline(path, rl, thumb_width, preview_mode, scrub_frames, cancel)
         {
             return Ok((Some(img), n, meta));
         }
     }
 
+    if is_cancelled(cancel) {
+        return Ok((None, 1, meta));
+    }
+
     // Tier 3: Companion proxy .mov/.mp4 inside .RDC folder
     if let Some(proxy) = find_companion_proxy(path) {
-        if let Ok((Some(img), n, proxy_meta)) =
-            decode_video_thumbnail(&proxy, ffmpeg, ffprobe, thumb_width, preview_mode, scrub_frames)
-        {
+        if let Ok((Some(img), n, proxy_meta)) = decode_video_thumbnail_cancellable(
+            &proxy,
+            ffmpeg,
+            ffprobe,
+            thumb_width,
+            preview_mode,
+            scrub_frames,
+            cancel,
+        ) {
             if meta.dur.is_none() {
                 meta.dur = proxy_meta.dur;
             }
@@ -333,8 +385,12 @@ pub fn decode_r3d_thumbnail(
         }
     }
 
+    if is_cancelled(cancel) {
+        return Ok((None, 1, meta));
+    }
+
     // Tier 4: OS Shell / Quick Look Thumbnail
-    if let Some(shell_img) = extract_shell_thumbnail(path, thumb_width.max(320)) {
+    if let Some(shell_img) = extract_shell_thumbnail_cancellable(path, thumb_width.max(320), cancel) {
         return Ok((Some(resize_for_thumb(&shell_img, thumb_width)), 1, meta));
     }
 

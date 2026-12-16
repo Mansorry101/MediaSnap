@@ -1,11 +1,20 @@
 use image::DynamicImage;
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
+
+pub fn extract_shell_thumbnail(path: &Path, size: u32) -> Option<DynamicImage> {
+    extract_shell_thumbnail_cancellable(path, size, None)
+}
 
 /// Extract Windows Explorer Shell thumbnail via `IShellItemImageFactory`.
 /// Automatically leverages any installed Windows codec / Shell extension
 /// (e.g., Blackmagic RAW, Apple ProRes RAW, RED Shell Extension, HEIF/HEVC, PSD).
 #[cfg(windows)]
-pub fn extract_shell_thumbnail(path: &Path, size: u32) -> Option<DynamicImage> {
+pub fn extract_shell_thumbnail_cancellable(
+    path: &Path,
+    size: u32,
+    _cancel: Option<&AtomicBool>,
+) -> Option<DynamicImage> {
     use std::os::windows::ffi::OsStrExt;
     use windows::core::PCWSTR;
     use windows::Win32::Foundation::SIZE;
@@ -109,20 +118,117 @@ unsafe fn hbitmap_to_image(hbmp: windows::Win32::Graphics::Gdi::HBITMAP) -> Opti
 }
 
 #[cfg(target_os = "macos")]
-pub fn extract_shell_thumbnail(path: &Path, size: u32) -> Option<DynamicImage> {
+pub fn extract_shell_thumbnail_cancellable(
+    path: &Path,
+    size: u32,
+    cancel: Option<&AtomicBool>,
+) -> Option<DynamicImage> {
+    use crate::config::run_command_output;
+    use std::path::PathBuf;
     use std::process::Command;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    use std::sync::{Mutex, OnceLock};
+    use std::time::Duration;
+
+    struct TempDirGuard(PathBuf);
+    impl Drop for TempDirGuard {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    static MAC_THUMB_SEQ: AtomicU64 = AtomicU64::new(0);
+    static QL_LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+
+    if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+        return None;
+    }
+
     let unique = blake3::hash(path.to_string_lossy().as_bytes()).to_hex();
-    let tmp_dir = std::env::temp_dir().join(format!("mediasnap_ql_{}", &unique[..16]));
-    let _ = std::fs::create_dir_all(&tmp_dir);
+    let pid = std::process::id();
+    let ext_low = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
 
-    let status = Command::new("qlmanage")
-        .args(["-t", "-s", &size.to_string(), "-o"])
+    // 1. Fast native macOS ImageIO path via `/usr/bin/sips` for still images (avoids qlmanage XPC hang)
+    if matches!(
+        ext_low.as_str(),
+        "heic"
+            | "heif"
+            | "psd"
+            | "tif"
+            | "tiff"
+            | "avif"
+            | "jxl"
+            | "jp2"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "webp"
+            | "bmp"
+            | "gif"
+            | "arw"
+            | "cr2"
+            | "cr3"
+            | "nef"
+            | "dng"
+            | "raf"
+            | "orf"
+            | "rw2"
+    ) {
+        let seq = MAC_THUMB_SEQ.fetch_add(1, Ordering::Relaxed);
+        let tmp_dir = std::env::temp_dir().join(format!(
+            "mediasnap_sips_{}_{}_{}",
+            pid,
+            seq,
+            &unique[..12]
+        ));
+        if std::fs::create_dir_all(&tmp_dir).is_ok() {
+            let _guard = TempDirGuard(tmp_dir.clone());
+            let out_png = tmp_dir.join("thumb.png");
+            let mut cmd = Command::new("/usr/bin/sips");
+            cmd.args(["-Z", &size.to_string(), "-s", "format", "png"])
+                .arg(path)
+                .arg("--out")
+                .arg(&out_png);
+            if let Some(out) = run_command_output(&mut cmd, Duration::from_secs(5), cancel, false) {
+                if out.status.success() {
+                    if let Ok(img) = image::open(&out_png) {
+                        return Some(img);
+                    }
+                }
+            }
+        }
+    }
+
+    if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+        return None;
+    }
+
+    // 2. Serialized, timeout-protected `qlmanage -t` fallback for non-still / proprietary formats
+    let _ql_guard = QL_LOCK.get_or_init(|| Mutex::new(())).lock().ok()?;
+    if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+        return None;
+    }
+
+    let seq = MAC_THUMB_SEQ.fetch_add(1, Ordering::Relaxed);
+    let tmp_dir = std::env::temp_dir().join(format!(
+        "mediasnap_ql_{}_{}_{}",
+        pid,
+        seq,
+        &unique[..12]
+    ));
+    std::fs::create_dir_all(&tmp_dir).ok()?;
+    let _guard = TempDirGuard(tmp_dir.clone());
+
+    let mut cmd = Command::new("/usr/bin/qlmanage");
+    cmd.args(["-t", "-s", &size.to_string(), "-o"])
         .arg(&tmp_dir)
-        .arg(path)
-        .output()
-        .ok()?;
+        .arg(path);
+    let status = run_command_output(&mut cmd, Duration::from_secs(6), cancel, false)?;
 
-    let mut result = None;
     if status.status.success() {
         if let Ok(entries) = std::fs::read_dir(&tmp_dir) {
             for e in entries.flatten() {
@@ -133,18 +239,20 @@ pub fn extract_shell_thumbnail(path: &Path, size: u32) -> Option<DynamicImage> {
                     .unwrap_or(false)
                 {
                     if let Ok(img) = image::open(&p) {
-                        result = Some(img);
-                        break;
+                        return Some(img);
                     }
                 }
             }
         }
     }
-    let _ = std::fs::remove_dir_all(&tmp_dir);
-    result
+    None
 }
 
 #[cfg(not(any(windows, target_os = "macos")))]
-pub fn extract_shell_thumbnail(_path: &Path, _size: u32) -> Option<DynamicImage> {
+pub fn extract_shell_thumbnail_cancellable(
+    _path: &Path,
+    _size: u32,
+    _cancel: Option<&AtomicBool>,
+) -> Option<DynamicImage> {
     None
 }

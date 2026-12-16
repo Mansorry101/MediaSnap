@@ -8,14 +8,14 @@ use crate::config::{
     detect_drive_is_hdd, resolve_ffmpeg, resolve_ffprobe, resolve_redline, DiskScheduleMode,
     ScanConfig, ScanPhase, ScanProgress, SimilarityMode, ThumbStorageMode, VideoPreviewMode,
 };
-use crate::media::r3d::decode_r3d_thumbnail;
+use crate::media::r3d::decode_r3d_thumbnail_cancellable;
 use crate::media::raw_photo::decode_raw_photo;
 use crate::media::thumb::{
     apply_exif_orientation, encode_webp, read_jpeg_exif_orientation, resize_for_thumb,
     stitch_scrub_strip, CachedThumbEntry, ThumbCache,
 };
-use crate::media::video::decode_video_thumbnail;
-use crate::media::win_shell::extract_shell_thumbnail;
+use crate::media::video::decode_video_thumbnail_cancellable;
+use crate::media::win_shell::extract_shell_thumbnail_cancellable;
 use crate::model::{DirEntry, FileEntry, MediaKind, MediaMeta};
 use crate::similarity::{compute_visual_hashes, compute_visual_hashes_from_webp};
 use anyhow::Result;
@@ -212,6 +212,7 @@ where
                                 ffprobe.as_deref(),
                                 redline.as_deref(),
                                 want_vhash,
+                                Some(cancel.as_ref()),
                             )
                         }
                     } else {
@@ -222,6 +223,7 @@ where
                             ffprobe.as_deref(),
                             redline.as_deref(),
                             want_vhash,
+                            Some(cancel.as_ref()),
                         )
                     };
 
@@ -408,6 +410,7 @@ fn decode_single_entry(
     ffprobe: Option<&Path>,
     redline: Option<&Path>,
     want_vhash: bool,
+    cancel: Option<&AtomicBool>,
 ) -> (Option<Vec<u8>>, u8, Option<MediaMeta>, Option<Vec<String>>) {
     let tw = config.thumb_width;
     let q = config.thumb_quality;
@@ -440,7 +443,10 @@ fn decode_single_entry(
             let mut first_meta: Option<MediaMeta> = None;
 
             for sp in &samples {
-                let (img_opt, meta_opt) = decode_still_or_raw(sp, &ext_lower, ffmpeg, tw);
+                if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+                    break;
+                }
+                let (img_opt, meta_opt) = decode_still_or_raw(sp, &ext_lower, ffmpeg, tw, cancel);
                 if first_meta.is_none() {
                     first_meta = meta_opt;
                 }
@@ -458,18 +464,20 @@ fn decode_single_entry(
         }
 
         MediaKind::RawPhoto => {
-            let (img_opt, meta_opt) = decode_still_or_raw(&entry.abs_path, &ext_lower, ffmpeg, tw);
+            let (img_opt, meta_opt) =
+                decode_still_or_raw(&entry.abs_path, &ext_lower, ffmpeg, tw, cancel);
             finalize(img_opt.map(|i| resize_for_thumb(&i, tw)), 1, meta_opt)
         }
 
         MediaKind::Photo => {
-            let (img_opt, meta_opt) = decode_standard_photo(&entry.abs_path, &ext_lower, ffmpeg, tw);
+            let (img_opt, meta_opt) =
+                decode_standard_photo(&entry.abs_path, &ext_lower, ffmpeg, tw, cancel);
             finalize(img_opt.map(|i| resize_for_thumb(&i, tw)), 1, meta_opt)
         }
 
         MediaKind::ProVideo => {
             if matches!(ext_lower.as_str(), "r3d" | "nev") {
-                match decode_r3d_thumbnail(
+                match decode_r3d_thumbnail_cancellable(
                     &entry.abs_path,
                     redline,
                     ffmpeg,
@@ -478,18 +486,20 @@ fn decode_single_entry(
                     config.video_preview_mode,
                     config.scrub_frames,
                     config.r3d_quality,
+                    cancel,
                 ) {
                     Ok((img_opt, n, meta)) => finalize(img_opt, n, Some(meta)),
                     Err(_) => (None, 1, None, None),
                 }
             } else {
-                match decode_video_thumbnail(
+                match decode_video_thumbnail_cancellable(
                     &entry.abs_path,
                     ffmpeg,
                     ffprobe,
                     tw,
                     config.video_preview_mode,
                     config.scrub_frames,
+                    cancel,
                 ) {
                     Ok((img_opt, n, meta)) => finalize(img_opt, n, Some(meta)),
                     Err(_) => (None, 1, None, None),
@@ -498,13 +508,14 @@ fn decode_single_entry(
         }
 
         MediaKind::Video => {
-            match decode_video_thumbnail(
+            match decode_video_thumbnail_cancellable(
                 &entry.abs_path,
                 ffmpeg,
                 ffprobe,
                 tw,
                 config.video_preview_mode,
                 config.scrub_frames,
+                cancel,
             ) {
                 Ok((img_opt, n, meta)) => finalize(img_opt, n, Some(meta)),
                 Err(_) => (None, 1, None, None),
@@ -520,9 +531,10 @@ fn decode_still_or_raw(
     ext_lower: &str,
     ffmpeg: Option<&Path>,
     thumb_width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> (Option<DynamicImage>, Option<MediaMeta>) {
     if matches!(ext_lower, "exr" | "dpx" | "cin" | "tif" | "tiff") {
-        return decode_standard_photo(path, ext_lower, ffmpeg, thumb_width);
+        return decode_standard_photo(path, ext_lower, ffmpeg, thumb_width, cancel);
     }
 
     // Primary: LibRaw 0.22.3 (embedded JPEG preview first, automatic half-size demosaic fallback for bare CinemaDNG)
@@ -530,13 +542,20 @@ fn decode_still_or_raw(
         if img_opt.is_some() {
             return (img_opt, Some(meta));
         }
-        // Fallback to Windows Shell Thumbnail if LibRaw parsed metadata but produced no image
-        let shell = extract_shell_thumbnail(path, thumb_width.max(320));
+        if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+            return (None, Some(meta));
+        }
+        // Fallback to Windows Shell / macOS QuickLook Thumbnail if LibRaw parsed metadata but produced no image
+        let shell = extract_shell_thumbnail_cancellable(path, thumb_width.max(320), cancel);
         return (shell, Some(meta));
     }
 
-    // Final fallback: Windows Shell Thumbnail
-    let shell = extract_shell_thumbnail(path, thumb_width.max(320));
+    if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+        return (None, None);
+    }
+
+    // Final fallback: Windows Shell / macOS QuickLook Thumbnail
+    let shell = extract_shell_thumbnail_cancellable(path, thumb_width.max(320), cancel);
     (shell, None)
 }
 
@@ -798,6 +817,7 @@ fn decode_standard_photo(
     ext_lower: &str,
     ffmpeg: Option<&Path>,
     thumb_width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> (Option<DynamicImage>, Option<MediaMeta>) {
     // Fast path for huge TIFFs (> 30 MB, e.g. 90-550 MB medium-format/timelapse/Photoshop TIFFs):
     // 1) Direct IFD/8BIM embedded JPEG preview (< 1 ms) or strided row-seek uncompressed decode (~30 ms)
@@ -814,7 +834,12 @@ fn decode_standard_photo(
                     };
                     return (Some(img), Some(meta));
                 }
-                if let Some(shell_img) = extract_shell_thumbnail(path, thumb_width.max(320)) {
+                if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+                    return (None, None);
+                }
+                if let Some(shell_img) =
+                    extract_shell_thumbnail_cancellable(path, thumb_width.max(320), cancel)
+                {
                     let (sw, sh) = shell_img.dimensions();
                     let meta = MediaMeta {
                         w: Some(sw),
@@ -855,15 +880,20 @@ fn decode_standard_photo(
         }
     }
 
-    // EXR / DPX / HEIC / AVIF / JXL / PSD: try FFmpeg single-frame image decode, then Windows Shell
+    if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+        return (None, None);
+    }
+
+    // EXR / DPX / HEIC / AVIF / JXL / PSD: try FFmpeg single-frame image decode, then Windows Shell / QuickLook
     if let Some(ff) = ffmpeg {
-        if let Ok((Some(img), _, mut meta)) = decode_video_thumbnail(
+        if let Ok((Some(img), _, mut meta)) = decode_video_thumbnail_cancellable(
             path,
             Some(ff),
             None,
             thumb_width,
             VideoPreviewMode::SingleFrame,
             1,
+            cancel,
         ) {
             if meta.w.is_none() || meta.h.is_none() {
                 let (w, h) = img.dimensions();
@@ -874,7 +904,12 @@ fn decode_standard_photo(
         }
     }
 
-    if let Some(shell_img) = extract_shell_thumbnail(path, thumb_width.max(320)) {
+    if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+        return (None, None);
+    }
+
+    if let Some(shell_img) = extract_shell_thumbnail_cancellable(path, thumb_width.max(320), cancel)
+    {
         let (w, h) = shell_img.dimensions();
         let meta = MediaMeta {
             w: Some(w),

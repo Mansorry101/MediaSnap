@@ -1,6 +1,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
+use std::sync::atomic::AtomicBool;
+use std::time::Duration;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -348,11 +350,9 @@ pub fn detect_drive_is_hdd(root: &Path) -> Option<bool> {
 
     #[cfg(target_os = "macos")]
     {
-        let out = Command::new("/usr/sbin/diskutil")
-            .arg("info")
-            .arg(root)
-            .output()
-            .ok()?;
+        let mut cmd = Command::new("/usr/sbin/diskutil");
+        cmd.arg("info").arg(root);
+        let out = run_command_output(&mut cmd, Duration::from_secs(5), None, true)?;
         if !out.status.success() {
             return None;
         }
@@ -403,6 +403,92 @@ pub fn create_no_window_command(program: &Path) -> Command {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     cmd
+}
+
+#[allow(unused_variables)]
+pub fn run_command_output(
+    cmd: &mut Command,
+    timeout: Duration,
+    cancel: Option<&AtomicBool>,
+    capture_stdout: bool,
+) -> Option<Output> {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Read;
+        use std::process::Stdio;
+        use std::sync::atomic::Ordering;
+        use std::time::Instant;
+
+        if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false) {
+            return None;
+        }
+
+        cmd.stdin(Stdio::null());
+        cmd.stderr(Stdio::null());
+        if capture_stdout {
+            cmd.stdout(Stdio::piped());
+        } else {
+            cmd.stdout(Stdio::null());
+        }
+
+        let mut child = cmd.spawn().ok()?;
+        let stdout_reader = if capture_stdout {
+            child.stdout.take().map(|mut pipe| {
+                std::thread::spawn(move || {
+                    let mut buf = Vec::new();
+                    let _ = pipe.read_to_end(&mut buf);
+                    buf
+                })
+            })
+        } else {
+            None
+        };
+
+        let deadline = Instant::now() + timeout;
+        let mut poll_ms = 5u64;
+        loop {
+            if cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false)
+                || Instant::now() >= deadline
+            {
+                let _ = child.kill();
+                let _ = child.wait();
+                if let Some(handle) = stdout_reader {
+                    let _ = handle.join();
+                }
+                return None;
+            }
+
+            match child.try_wait() {
+                Ok(Some(status)) => {
+                    let stdout = stdout_reader
+                        .and_then(|h| h.join().ok())
+                        .unwrap_or_default();
+                    return Some(Output {
+                        status,
+                        stdout,
+                        stderr: Vec::new(),
+                    });
+                }
+                Ok(None) => {
+                    std::thread::sleep(Duration::from_millis(poll_ms));
+                    poll_ms = (poll_ms * 2).min(25);
+                }
+                Err(_) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if let Some(handle) = stdout_reader {
+                        let _ = handle.join();
+                    }
+                    return None;
+                }
+            }
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        cmd.output().ok()
+    }
 }
 
 pub fn find_executable(override_path: Option<&Path>, names: &[&str], extra_paths: &[PathBuf]) -> Option<PathBuf> {
@@ -550,16 +636,17 @@ pub fn detect_decoders(
     let mut prores_raw_supported = false;
 
     if let Some(ref ff) = ffmpeg {
-        if let Ok(out) = create_no_window_command(ff).arg("-version").output() {
+        let mut ver_cmd = create_no_window_command(ff);
+        ver_cmd.arg("-version");
+        if let Some(out) = run_command_output(&mut ver_cmd, Duration::from_secs(8), None, true) {
             let text = String::from_utf8_lossy(&out.stdout);
             if let Some(first_line) = text.lines().next() {
                 ffmpeg_version = Some(first_line.trim().to_string());
             }
         }
-        if let Ok(out) = create_no_window_command(ff)
-            .args(["-hide_banner", "-decoders"])
-            .output()
-        {
+        let mut dec_cmd = create_no_window_command(ff);
+        dec_cmd.args(["-hide_banner", "-decoders"]);
+        if let Some(out) = run_command_output(&mut dec_cmd, Duration::from_secs(8), None, true) {
             let text = String::from_utf8_lossy(&out.stdout);
             prores_raw_supported = text.contains("prores_raw");
         }

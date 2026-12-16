@@ -165,6 +165,15 @@ function fmtEta(sec: number): string {
   return `${h}h ${m % 60}m`;
 }
 
+const IS_WINDOWS =
+  typeof navigator !== 'undefined' && /Win/i.test(navigator.platform || navigator.userAgent);
+
+function pathSepFor(p: string): string {
+  if (p.includes('\\') || /^[A-Za-z]:/.test(p)) return '\\';
+  if (p.startsWith('/')) return '/';
+  return IS_WINDOWS ? '\\' : '/';
+}
+
 export default function App() {
   const [tab, setTab] = useState<'main' | 'decoders'>('main');
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -340,6 +349,7 @@ export default function App() {
   }, [cfg]);
 
   const applyRootFolder = (folder: string) => {
+    const sep = pathSepFor(folder);
     const cleaned = folder.replace(/[\\/]+$/, '');
     const baseName = cleaned.split(/[\\/]/).filter(Boolean).pop() || 'Drive';
     const safeName = baseName.replace(/[:*?"<>|]/g, '_');
@@ -348,7 +358,7 @@ export default function App() {
       root_path: folder,
       link_root: folder,
       title: `Snapshot of ${folder}`,
-      output_html: prev.output_html || `${cleaned}\\${safeName}_snapshot.html`,
+      output_html: prev.output_html || `${cleaned || sep}${cleaned ? sep : ''}${safeName}_snapshot.html`,
     }));
   };
 
@@ -368,8 +378,8 @@ export default function App() {
 
   const pickRedline = async () => {
     const selected = await open({
-      title: '选择 REDline.exe',
-      filters: [{ name: 'REDline CLI', extensions: ['exe'] }],
+      title: IS_WINDOWS ? '选择 REDline.exe' : '选择 REDline 可执行文件',
+      ...(IS_WINDOWS ? { filters: [{ name: 'REDline CLI', extensions: ['exe'] }] } : {}),
     });
     if (typeof selected === 'string') {
       setCfg((prev) => ({ ...prev, redline_path: selected }));
@@ -380,7 +390,7 @@ export default function App() {
   const pickFfmpeg = async () => {
     const selected = await open({
       title: '选择 ffmpeg 可执行文件',
-      filters: [{ name: 'FFmpeg', extensions: ['exe'] }],
+      ...(IS_WINDOWS ? { filters: [{ name: 'FFmpeg', extensions: ['exe'] }] } : {}),
     });
     if (typeof selected === 'string') {
       setCfg((prev) => ({ ...prev, ffmpeg_path: selected }));
@@ -438,7 +448,10 @@ export default function App() {
       setErrorMsg('请先选择需要扫描的源目录');
       return;
     }
-    const outPath = cfg.output_html.trim() || `${cfg.root_path.replace(/[\\/]+$/, '')}\\snapshot.html`;
+    const rootCleaned = cfg.root_path.replace(/[\\/]+$/, '');
+    const sep = pathSepFor(cfg.root_path);
+    const outPath =
+      cfg.output_html.trim() || `${rootCleaned || sep}${rootCleaned ? sep : ''}snapshot.html`;
     const runCfg: ScanConfig = {
       ...cfg,
       output_html: outPath,

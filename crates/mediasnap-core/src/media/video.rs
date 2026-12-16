@@ -1,6 +1,6 @@
-use crate::config::{create_no_window_command, VideoPreviewMode};
+use crate::config::{create_no_window_command, run_command_output, VideoPreviewMode};
 use crate::media::thumb::{resize_for_thumb, stitch_scrub_strip};
-use crate::media::win_shell::extract_shell_thumbnail;
+use crate::media::win_shell::extract_shell_thumbnail_cancellable;
 use crate::model::MediaMeta;
 use anyhow::Result;
 use image::{DynamicImage, GenericImageView, ImageBuffer, Rgb, RgbImage};
@@ -8,11 +8,17 @@ use serde::Deserialize;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::OnceLock;
+use std::time::Duration;
 
 static TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 static CUDA_AVAILABLE: OnceLock<bool> = OnceLock::new();
+
+#[inline]
+fn is_cancelled(cancel: Option<&AtomicBool>) -> bool {
+    cancel.map(|c| c.load(Ordering::Relaxed)).unwrap_or(false)
+}
 
 /// Detect once whether FFmpeg + NVIDIA CUDA (`scale_cuda` / NVDEC) is available on this machine.
 fn has_cuda_hwaccel(ffmpeg: &Path) -> bool {
@@ -671,7 +677,11 @@ fn probe_mov_fast(path: &Path) -> Option<VideoProbeResult> {
     None
 }
 
-fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult {
+fn probe_video_detailed(
+    path: &Path,
+    ffprobe: Option<&Path>,
+    cancel: Option<&AtomicBool>,
+) -> VideoProbeResult {
     // 1. Ultra-fast pure-Rust MP4/MOV header probe (< 0.5 ms, skips spawning ffprobe.exe completely!)
     if let Some(fast) = probe_mov_fast(path) {
         if fast.meta.w.is_some() && fast.meta.h.is_some() && (fast.meta.dur.is_some() || fast.prores_raw_table.is_some()) {
@@ -689,28 +699,29 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
         raw_fourcc: "aprn".to_string(),
         prores_raw_table: None,
     };
+    if is_cancelled(cancel) {
+        return empty;
+    }
     let Some(ffprobe_bin) = ffprobe else {
         return empty;
     };
 
     // 2. Fallback ffprobe with compact 2M probesize for non-MOV containers (MXF, MKV, AVI, MTS, etc.)
-    let output = create_no_window_command(ffprobe_bin)
-        .args([
-            "-v",
-            "quiet",
-            "-probesize",
-            "2M",
-            "-analyzeduration",
-            "1M",
-            "-print_format",
-            "json",
-            "-show_format",
-            "-show_streams",
-        ])
-        .arg(path)
-        .output();
-
-    let Ok(out) = output else {
+    let mut cmd = create_no_window_command(ffprobe_bin);
+    cmd.args([
+        "-v",
+        "quiet",
+        "-probesize",
+        "2M",
+        "-analyzeduration",
+        "1M",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+    ])
+    .arg(path);
+    let Some(out) = run_command_output(&mut cmd, Duration::from_secs(10), cancel, true) else {
         return empty;
     };
     if !out.status.success() {
@@ -846,7 +857,7 @@ fn probe_video_detailed(path: &Path, ffprobe: Option<&Path>) -> VideoProbeResult
 }
 
 pub fn probe_video(path: &Path, ffprobe: Option<&Path>) -> MediaMeta {
-    probe_video_detailed(path, ffprobe).meta
+    probe_video_detailed(path, ffprobe, None).meta
 }
 
 fn format_fps(raw: &str) -> Option<String> {
@@ -917,8 +928,9 @@ fn decode_prores_raw_direct_batch(
     fourcc: &str,
     selected: &[(u64, u32)],
     width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> Vec<DynamicImage> {
-    if selected.is_empty() {
+    if selected.is_empty() || is_cancelled(cancel) {
         return Vec::new();
     }
     let Ok(mut f) = File::open(path) else {
@@ -968,40 +980,41 @@ fn decode_prores_raw_direct_batch(
     let in_pattern = tmp_dir.join("f%02d.prrf");
     let out_pattern = tmp_dir.join("out_%02d.png");
 
-    let status = create_no_window_command(ffmpeg)
-        .args([
-            "-hide_banner",
-            "-loglevel",
-            "error",
-            "-nostdin",
-            "-threads",
-            "2",
-            "-f",
-            "image2",
-            "-start_number",
-            "0",
-            "-c:v",
-            "prores_raw",
-            "-vtag",
-            fourcc,
-            "-i",
-        ])
-        .arg(&in_pattern)
-        .args([
-            "-vf",
-            &format!("format=rgb48le,scale='min({},iw)':-2:flags=bicubic", width),
-            "-f",
-            "image2",
-            "-start_number",
-            "0",
-            "-vcodec",
-            "png",
-        ])
-        .arg(&out_pattern)
-        .output();
+    let mut cmd = create_no_window_command(ffmpeg);
+    cmd.args([
+        "-hide_banner",
+        "-loglevel",
+        "error",
+        "-nostdin",
+        "-threads",
+        "2",
+        "-f",
+        "image2",
+        "-start_number",
+        "0",
+        "-c:v",
+        "prores_raw",
+        "-vtag",
+        fourcc,
+        "-i",
+    ])
+    .arg(&in_pattern)
+    .args([
+        "-vf",
+        &format!("format=rgb48le,scale='min({},iw)':-2:flags=bicubic", width),
+        "-f",
+        "image2",
+        "-start_number",
+        "0",
+        "-vcodec",
+        "png",
+    ])
+    .arg(&out_pattern);
+
+    let status = run_command_output(&mut cmd, Duration::from_secs(25), cancel, false);
 
     let mut frames = Vec::with_capacity(written);
-    if let Ok(out) = status {
+    if let Some(out) = status {
         if out.status.success() {
             for i in 0..written {
                 let p = tmp_dir.join(format!("out_{:02}.png", i));
@@ -1020,9 +1033,14 @@ fn decode_prores_raw_direct_batch(
 }
 
 /// Extract an embedded `attached_pic` cover frame (e.g. DJI Inspire 3 1920x1080 JPEG cover inside MOV).
-fn grab_attached_pic_ffmpeg(path: &Path, ffmpeg: &Path, stream_idx: usize) -> Option<DynamicImage> {
-    let out = create_no_window_command(ffmpeg)
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin"])
+fn grab_attached_pic_ffmpeg(
+    path: &Path,
+    ffmpeg: &Path,
+    stream_idx: usize,
+    cancel: Option<&AtomicBool>,
+) -> Option<DynamicImage> {
+    let mut cmd = create_no_window_command(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"])
         .arg("-i")
         .arg(path)
         .args([
@@ -1035,9 +1053,8 @@ fn grab_attached_pic_ffmpeg(path: &Path, ffmpeg: &Path, stream_idx: usize) -> Op
             "-f",
             "image2pipe",
             "pipe:1",
-        ])
-        .output()
-        .ok()?;
+        ]);
+    let out = run_command_output(&mut cmd, Duration::from_secs(15), cancel, true)?;
     if !out.status.success() || out.stdout.is_empty() {
         return None;
     }
@@ -1169,9 +1186,10 @@ fn grab_strip_ffmpeg_single_process(
     use_cuda: bool,
     timestamps: &[f64],
     thumb_width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> Option<(DynamicImage, u8)> {
     let count = timestamps.len();
-    if count < 2 {
+    if count < 2 || is_cancelled(cancel) {
         return None;
     }
 
@@ -1285,7 +1303,7 @@ fn grab_strip_ffmpeg_single_process(
         "pipe:1",
     ]);
 
-    let out = cmd.output().ok()?;
+    let out = run_command_output(&mut cmd, Duration::from_secs(25), cancel, true)?;
     if !out.status.success() || out.stdout.is_empty() {
         return None;
     }
@@ -1305,8 +1323,9 @@ fn grab_strip_short_clip_single_pass(
     dur: f64,
     count: usize,
     thumb_width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> Option<(DynamicImage, u8)> {
-    if dur <= 0.4 || count < 2 {
+    if dur <= 0.4 || count < 2 || is_cancelled(cancel) {
         return None;
     }
     let seq = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
@@ -1317,8 +1336,8 @@ fn grab_strip_short_clip_single_pass(
     let target_fps = ((count as f64 * 2.0) / dur).clamp(0.5, 12.0);
     let out_pattern = tmp_dir.join("f_%03d.jpg");
 
-    let res = create_no_window_command(ffmpeg)
-        .args(["-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2"])
+    let mut cmd = create_no_window_command(ffmpeg);
+    cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2"])
         .arg("-i")
         .arg(path)
         .args([
@@ -1337,11 +1356,11 @@ fn grab_strip_short_clip_single_pass(
             "-start_number",
             "0",
         ])
-        .arg(&out_pattern)
-        .output();
+        .arg(&out_pattern);
+    let res = run_command_output(&mut cmd, Duration::from_secs(25), cancel, false);
 
     let mut all_paths = Vec::new();
-    if let Ok(out) = res {
+    if let Some(out) = res {
         if out.status.success() {
             if let Ok(rd) = std::fs::read_dir(&tmp_dir) {
                 for e in rd.flatten() {
@@ -1384,7 +1403,11 @@ fn grab_single_frame_fast(
     seek_secs: Option<f64>,
     _is_intra: bool,
     width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> Option<DynamicImage> {
+    if is_cancelled(cancel) {
+        return None;
+    }
     let mut cmd = create_no_window_command(ffmpeg);
     cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "2"]);
 
@@ -1416,7 +1439,7 @@ fn grab_single_frame_fast(
         "pipe:1",
     ]);
 
-    let out = cmd.output().ok()?;
+    let out = run_command_output(&mut cmd, Duration::from_secs(15), cancel, true)?;
     if !out.status.success() || out.stdout.is_empty() {
         return None;
     }
@@ -1430,7 +1453,11 @@ fn grab_prores_raw_frame_ffmpeg_seek(
     stream_idx: Option<usize>,
     seek_secs: Option<f64>,
     width: u32,
+    cancel: Option<&AtomicBool>,
 ) -> Option<DynamicImage> {
+    if is_cancelled(cancel) {
+        return None;
+    }
     let mut cmd = create_no_window_command(ffmpeg);
     cmd.args([
         "-hide_banner",
@@ -1471,7 +1498,7 @@ fn grab_prores_raw_frame_ffmpeg_seek(
         "pipe:1",
     ]);
 
-    let out = cmd.output().ok()?;
+    let out = run_command_output(&mut cmd, Duration::from_secs(20), cancel, true)?;
     if !out.status.success() || out.stdout.is_empty() {
         return None;
     }
@@ -1496,9 +1523,25 @@ pub fn decode_video_thumbnail(
     preview_mode: VideoPreviewMode,
     scrub_frames: u8,
 ) -> Result<(Option<DynamicImage>, u8, MediaMeta)> {
-    let probed = probe_video_detailed(path, ffprobe);
+    decode_video_thumbnail_cancellable(path, ffmpeg, ffprobe, thumb_width, preview_mode, scrub_frames, None)
+}
+
+pub(crate) fn decode_video_thumbnail_cancellable(
+    path: &Path,
+    ffmpeg: Option<&Path>,
+    ffprobe: Option<&Path>,
+    thumb_width: u32,
+    preview_mode: VideoPreviewMode,
+    scrub_frames: u8,
+    cancel: Option<&AtomicBool>,
+) -> Result<(Option<DynamicImage>, u8, MediaMeta)> {
+    let probed = probe_video_detailed(path, ffprobe, cancel);
     let meta = probed.meta;
     let dur = meta.dur.unwrap_or(0.0);
+
+    if is_cancelled(cancel) {
+        return Ok((None, 1, meta));
+    }
 
     if let Some(ff) = ffmpeg {
         // 1. ProRes RAW (`aprn`/`aprh`): single-process batch decode from pure-Rust MOV frame table
@@ -1532,12 +1575,16 @@ pub fn decode_video_thumbnail(
                     }
                 };
 
-                let frames = decode_prores_raw_direct_batch(path, ff, fourcc, &selected, thumb_width);
+                let frames = decode_prores_raw_direct_batch(path, ff, fourcc, &selected, thumb_width, cancel);
                 if frames.len() == 1 {
                     return Ok((Some(resize_for_thumb(&frames[0], thumb_width)), 1, meta));
                 } else if let Some((stitched, n)) = stitch_scrub_strip(&frames, thumb_width) {
                     return Ok((Some(stitched), n, meta));
                 }
+            }
+
+            if is_cancelled(cancel) {
+                return Ok((None, 1, meta));
             }
 
             // Fallback container-seek for linear ProRes RAW without MOV table
@@ -1550,20 +1597,28 @@ pub fn decode_video_thumbnail(
                         probed.main_stream_idx,
                         target_ss,
                         thumb_width,
+                        cancel,
                     )
                     .or_else(|| {
+                        if is_cancelled(cancel) {
+                            return None;
+                        }
                         grab_prores_raw_frame_ffmpeg_seek(
                             path,
                             ff,
                             probed.main_stream_idx,
                             None,
                             thumb_width,
+                            cancel,
                         )
                     })
                     .or_else(|| {
+                        if is_cancelled(cancel) {
+                            return None;
+                        }
                         probed
                             .attached_pic_idx
-                            .and_then(|att_idx| grab_attached_pic_ffmpeg(path, ff, att_idx))
+                            .and_then(|att_idx| grab_attached_pic_ffmpeg(path, ff, att_idx, cancel))
                     });
                     if let Some(frame) = img {
                         return Ok((Some(resize_for_thumb(&frame, thumb_width)), 1, meta));
@@ -1574,12 +1629,16 @@ pub fn decode_video_thumbnail(
                     let mut frames = Vec::with_capacity(count);
                     if dur > 0.6 {
                         for frac in even_fractions(count) {
+                            if is_cancelled(cancel) {
+                                break;
+                            }
                             if let Some(fr) = grab_prores_raw_frame_ffmpeg_seek(
                                 path,
                                 ff,
                                 probed.main_stream_idx,
                                 Some(dur * frac),
                                 thumb_width,
+                                cancel,
                             ) {
                                 frames.push(fr);
                             }
@@ -1622,8 +1681,12 @@ pub fn decode_video_thumbnail(
                         target_ss,
                         probed.is_intra,
                         thumb_width,
+                        cancel,
                     )
                     .or_else(|| {
+                        if is_cancelled(cancel) {
+                            return None;
+                        }
                         grab_single_frame_fast(
                             path,
                             ff,
@@ -1631,12 +1694,16 @@ pub fn decode_video_thumbnail(
                             None,
                             true,
                             thumb_width,
+                            cancel,
                         )
                     })
                     .or_else(|| {
+                        if is_cancelled(cancel) {
+                            return None;
+                        }
                         probed
                             .attached_pic_idx
-                            .and_then(|att_idx| grab_attached_pic_ffmpeg(path, ff, att_idx))
+                            .and_then(|att_idx| grab_attached_pic_ffmpeg(path, ff, att_idx, cancel))
                     });
                     if let Some(frame) = img {
                         return Ok((Some(resize_for_thumb(&frame, thumb_width)), 1, meta));
@@ -1661,6 +1728,7 @@ pub fn decode_video_thumbnail(
                                 use_cuda,
                                 &ts,
                                 thumb_width,
+                                cancel,
                             ) {
                                 return Ok((Some(stitched), n, meta));
                             }
@@ -1672,10 +1740,15 @@ pub fn decode_video_thumbnail(
                                 dur,
                                 count,
                                 thumb_width,
+                                cancel,
                             ) {
                                 return Ok((Some(stitched), n, meta));
                             }
                         }
+                    }
+
+                    if is_cancelled(cancel) {
+                        return Ok((None, 1, meta));
                     }
 
                     // Fallback single-frame if multi-frame path couldn't decode
@@ -1686,8 +1759,12 @@ pub fn decode_video_thumbnail(
                         if dur > 0.5 { Some(dur * 0.5) } else { None },
                         true,
                         thumb_width,
+                        cancel,
                     )
                     .or_else(|| {
+                        if is_cancelled(cancel) {
+                            return None;
+                        }
                         grab_single_frame_fast(
                             path,
                             ff,
@@ -1695,12 +1772,16 @@ pub fn decode_video_thumbnail(
                             None,
                             true,
                             thumb_width,
+                            cancel,
                         )
                     })
                     .or_else(|| {
+                        if is_cancelled(cancel) {
+                            return None;
+                        }
                         probed
                             .attached_pic_idx
-                            .and_then(|att_idx| grab_attached_pic_ffmpeg(path, ff, att_idx))
+                            .and_then(|att_idx| grab_attached_pic_ffmpeg(path, ff, att_idx, cancel))
                     }) {
                         return Ok((Some(resize_for_thumb(&f, thumb_width)), 1, meta));
                     }
@@ -1709,8 +1790,12 @@ pub fn decode_video_thumbnail(
         }
     }
 
+    if is_cancelled(cancel) {
+        return Ok((None, 1, meta));
+    }
+
     // Fallback: Windows Shell Thumbnail / macOS QuickLook
-    if let Some(shell_img) = extract_shell_thumbnail(path, thumb_width.max(320)) {
+    if let Some(shell_img) = extract_shell_thumbnail_cancellable(path, thumb_width.max(320), cancel) {
         return Ok((Some(resize_for_thumb(&shell_img, thumb_width)), 1, meta));
     }
 

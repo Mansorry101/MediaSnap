@@ -21,7 +21,8 @@ struct AppState {
 
 fn settings_path() -> PathBuf {
     // Portable-first: if executable dir is writable and already has settings, use it;
-    // otherwise store under %LOCALAPPDATA%\MediaSnap\settings.json.
+    // otherwise store under %LOCALAPPDATA%\MediaSnap\settings.json (Windows) or
+    // ~/Library/Application Support/MediaSnap/settings.json (macOS).
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             let portable = dir.join("MediaSnap.settings.json");
@@ -30,9 +31,19 @@ fn settings_path() -> PathBuf {
             }
         }
     }
+    #[cfg(windows)]
     let base = std::env::var_os("LOCALAPPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
+    #[cfg(target_os = "macos")]
+    let base = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join("Library").join("Application Support"))
+        .unwrap_or_else(std::env::temp_dir);
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let base = std::env::var_os("HOME")
+        .map(|h| PathBuf::from(h).join(".config"))
+        .unwrap_or_else(std::env::temp_dir);
+
     let dir = base.join("MediaSnap");
     let _ = std::fs::create_dir_all(&dir);
     dir.join("settings.json")
@@ -202,13 +213,17 @@ fn save_settings(config: ScanConfig) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn check_decoders(
+async fn check_decoders(
     ffmpeg_path: Option<String>,
     redline_path: Option<String>,
-) -> DecoderStatus {
-    let ff = ffmpeg_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
-    let rl = redline_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
-    detect_decoders(ff.as_deref(), None, rl.as_deref())
+) -> Result<DecoderStatus, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let ff = ffmpeg_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+        let rl = redline_path.filter(|s| !s.trim().is_empty()).map(PathBuf::from);
+        detect_decoders(ff.as_deref(), None, rl.as_deref())
+    })
+    .await
+    .map_err(|e| e.to_string())
 }
 
 #[tauri::command]

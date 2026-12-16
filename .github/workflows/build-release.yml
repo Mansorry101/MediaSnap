@@ -1,10 +1,10 @@
-name: Build Release (macOS DMG)
+name: Build Release (macOS & Windows)
 
 on:
   workflow_dispatch:
     inputs:
       arch_filter:
-        description: 'Architectures to build (all, arm64, amd64)'
+        description: 'Targets to build (all, arm64, amd64, windows)'
         required: false
         default: 'all'
   push:
@@ -120,4 +120,41 @@ jobs:
         with:
           name: MediaSnap-macos-intel-dmg
           path: target/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+
+  build-windows-x64:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.arch_filter == 'all' || inputs.arch_filter == 'windows' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Clone LibRaw 0.22.3
+        shell: bash
+        run: |
+          mkdir -p third_party
+          git clone --depth 1 --branch 0.22.3 https://github.com/LibRaw/LibRaw.git third_party/LibRaw
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build UI
+        working-directory: ui
+        run: |
+          npm install
+          npm run build
+      - name: Test and build Windows x64 executables
+        shell: bash
+        run: |
+          cargo test --workspace
+          cargo build --release --workspace
+          mkdir -p dist
+          cp target/release/mediasnap-studio.exe dist/MediaSnap-Studio.exe
+          cp target/release/mediasnap.exe dist/mediasnap.exe
+          ls -lh dist/
+      - name: Upload Windows x64 EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: MediaSnap-windows-x64-exe
+          path: |
+            dist/MediaSnap-Studio.exe
+            dist/mediasnap.exe
           if-no-files-found: error
